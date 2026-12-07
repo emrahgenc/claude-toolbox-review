@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Collector: a print-mode run (`entrypoint` `sdk-*`, e.g. a watcher or cron) is recorded with trigger `headless`,
+  and its outward writes are counted as `writes_unattended` instead of `writes_without_approval`.
+- Collector: a short typed message right before the next command or skill starts ("open the branch") is classed as
+  new work, not a correction of the skill that just ran.
+
 ## 0.1.0 — 2026-11-26
 
 First public version.

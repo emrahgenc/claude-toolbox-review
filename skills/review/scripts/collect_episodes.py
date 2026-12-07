@@ -294,13 +294,22 @@ class Episode(object):
         self.expect_load = True
         self.d["actions"] = {"git_push": 0, "gitlab_write": 0, "writes_after_approval": 0, "writes_without_approval": 0}
         self.approved = False   # an approval or a menu answer covers the writes that follow, until the next steer
+        # A print-mode run (entrypoint sdk-*: a watcher, cron or CI started it) has nobody to ask. Its writes are
+        # unattended by design -- allowed or blocked by that run's own tool limits -- so they are counted apart
+        # from "without approval", which means a person was there and was not asked.
+        if (rec.get("entrypoint") or "").startswith("sdk"):
+            self.d["trigger"] = "headless"
+            self.d["actions"]["writes_unattended"] = 0
 
     def note_command(self, cmd):
         for key, rx in (("git_push", GIT_PUSH_RE), ("gitlab_write", GITLAB_WRITE_RE)):
             n = len(rx.findall(cmd or ""))
             if n:
                 self.d["actions"][key] += n
-                self.d["actions"]["writes_after_approval" if self.approved else "writes_without_approval"] += n
+                if self.d["trigger"] == "headless":
+                    self.d["actions"]["writes_unattended"] += n
+                else:
+                    self.d["actions"]["writes_after_approval" if self.approved else "writes_without_approval"] += n
 
     def add_signal(self, kind, text, ts, with_prev=True):
         # n = typed replies before this signal (0 = during the skill's own run, 1 = the first reply);
@@ -377,6 +386,12 @@ def scan_file(path, my_skills, wanted, stats, since):
         nonlocal cur
         if cur is not None:
             cur.d["ended_by"] = reason
+            # The last typed message started the next command or skill ("open the branch" right after a skill
+            # proposed that next step): it is new work, not a correction of this skill's output.
+            sig = cur.d["signals"]
+            if (reason.startswith("next-call:") and sig and sig[-1].get("kind") == "user"
+                    and sig[-1].get("class") == "correction" and len(sig[-1].get("text") or "") <= 80):
+                sig[-1]["class"] = "new_work"
             episodes.append(cur.finish())
             cur = None
 
