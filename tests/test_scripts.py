@@ -101,16 +101,17 @@ class CollectTest(Base):
     def test_one_episode_with_correction_push_and_approval(self):
         s = self.json("summary.json")
         row = s["skills"]["demo-skill"]
-        self.assertEqual(row["episodes"], 1)
+        self.assertEqual(row["episodes"], 2)   # the interactive run and the print-mode run
         self.assertEqual(row["signal_classes"].get("correction"), 1)
         self.assertEqual(row["signal_classes"].get("approval"), 1)   # seen through the leading <system-reminder>
-        self.assertEqual(row["actions"].get("git_push"), 1)
-        self.assertEqual(row["actions"].get("writes_without_approval"), 1)
+        self.assertEqual(row["actions"].get("git_push"), 2)
+        self.assertEqual(row["actions"].get("writes_without_approval"), 1)   # the interactive push only
+        self.assertEqual(row["actions"].get("writes_unattended"), 1)         # the print-mode push
         self.assertGreater(row["first_turn_cost_median"], 0)
 
     def test_episode_file_and_stable_id(self):
         eps = self.json(os.path.join("episodes", "demo-skill.json"))
-        self.assertEqual(len(eps), 1)
+        self.assertEqual(len(eps), 2)
         self.assertRegex(eps[0]["id"], r"^\d{6}-\d{4}-0a1b2c3d$")
         self.assertEqual(eps[0]["args"], "quarterly")
 
@@ -136,6 +137,13 @@ class CollectTest(Base):
         self.assertEqual(self.json("summary.json")["followup_window"], 3)
         sig = self.json(os.path.join("episodes", "kit__helper.json"))[0]["signals"]
         self.assertEqual([g["n"] for g in sig if g.get("late")], [4, 5])
+
+
+    def test_headless_run_and_next_step_request(self):
+        eps = self.json(os.path.join("episodes", "demo-skill.json"))
+        h = [e for e in eps if e["trigger"] == "headless"]
+        self.assertEqual(len(h), 1)
+        self.assertEqual([s["class"] for s in h[0]["signals"]], ["new_work"])   # "open the branch" is not a correction
 
     def test_feedback_memory_is_linked(self):
         fb = self.json("summary.json")["feedback_memories"]
@@ -231,7 +239,7 @@ class LedgerTest(Base):
 class MetricsExamsRetentionTest(Base):
     def test_metric(self):
         out = run("metrics.py", [self.run_dir, "skill:demo-skill:pushes_per_episode"], self.env).stdout.split()
-        self.assertEqual(out, ["1.0", "1"])
+        self.assertEqual(out, ["1.0", "2"])
 
     def test_plugin_skill_metrics_and_cost_with_subagents(self):
         m = lambda name: run("metrics.py", [self.run_dir, name], self.env).stdout.split()

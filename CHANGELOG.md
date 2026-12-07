@@ -20,6 +20,11 @@ are counted right.
   recounted from its baseline run (or flagged when that run is gone), and the generic check says when corrections are
   not comparable, so the new rule is never reported as an improvement.
 - **Plugin skills could not be measured.** `metrics.py` rejected skill names containing `:` (`plugin:skill`).
+- **Unattended writes counted as unapproved.** A print-mode run (`entrypoint` `sdk-*`: a watcher, cron or CI) has
+  nobody to ask. It is recorded with trigger `headless`, and its outward writes are counted as `writes_unattended`
+  instead of `writes_without_approval`.
+- **A request for the next step counted as a correction.** A short typed message after which the model starts the
+  next skill ("open the branch", right after a skill proposed it) is classed as new work.
 
 ### Changed
 

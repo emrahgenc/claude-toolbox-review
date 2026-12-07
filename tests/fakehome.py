@@ -124,6 +124,35 @@ def subagent_files(folder):
     write(os.path.join(folder, "agent-bbb222.meta.json"), json.dumps({"agentType": "general", "toolUseId": "tu_n1"}))
 
 
+HEADLESS_SESSION = "9f8e7d6c-0000-4000-8000-000000000002"
+
+
+def headless_transcript(start):
+    """A print-mode run (entrypoint sdk-cli) of /demo-skill: it pushes with nobody to ask (unattended, not
+    'without approval'); later a person says "open the branch" and the next skill starts (new work, not a
+    correction)."""
+    t = lambda minutes: iso(start + dt.timedelta(minutes=30 + minutes))
+    base = {"sessionId": HEADLESS_SESSION, "cwd": "/tmp/demo", "gitBranch": "main", "version": "2.9.0",
+            "isSidechain": False, "entrypoint": "sdk-cli"}
+    usage = {"input_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 10}
+    recs = [
+        {"type": "user", "timestamp": t(0), "message": {"role": "user", "content":
+            "<command-name>/demo-skill</command-name>\n<command-args>--background</command-args>"}},
+        {"type": "assistant", "timestamp": t(1), "message": {"id": "msg_h1", "role": "assistant", "model": "claude-x",
+            "usage": usage, "content": [
+                {"type": "tool_use", "id": "tu_h1", "name": "Bash", "input": {"command": "git push origin main"}}]}},
+        {"type": "user", "timestamp": t(1), "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "tu_h1", "content": "pushed"}]}},
+        {"type": "assistant", "timestamp": t(2), "message": {"id": "msg_h2", "role": "assistant", "model": "claude-x",
+            "usage": usage, "content": [{"type": "text", "text": "Done. Next step: open the branch."}]}},
+        {"type": "user", "timestamp": t(3), "message": {"role": "user", "content": "open the branch"}},
+        {"type": "assistant", "timestamp": t(4), "message": {"id": "msg_h3", "role": "assistant", "model": "claude-x",
+            "usage": usage, "content": [
+                {"type": "tool_use", "id": "tu_h2", "name": "Skill", "input": {"skill": "branch-maker"}}]}},
+    ]
+    return "\n".join(json.dumps(dict(base, uuid="h%d" % i, **r)) for i, r in enumerate(recs)) + "\n"
+
+
 def git(args, cwd, env):
     subprocess.run(["git"] + args, cwd=cwd, env=env, check=True, capture_output=True)
 
@@ -155,6 +184,9 @@ def build(tmp):
     write(os.path.join(claude, "projects", "-tmp-demo", SESSION2 + ".jsonl"),
           transcript2(start + dt.timedelta(minutes=30)))
     subagent_files(os.path.join(claude, "projects", "-tmp-demo", SESSION2, "subagents"))
+
+
+    write(os.path.join(claude, "projects", "-tmp-demo", HEADLESS_SESSION + ".jsonl"), headless_transcript(start))
     write(os.path.join(claude, "projects", "-tmp-demo", "memory", "MEMORY.md"),
           "- [Short replies](short-replies.md) - keep replies short\n")
     write(os.path.join(claude, "projects", "-tmp-demo", "memory", "short-replies.md"),
