@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Metrics: `skill:<plugin>:<name>:<measure>` works for plugin skills (it was rejected as an unknown metric), and a
+  bare `skill:<name>:<measure>` finds a plugin skill's episodes when the name is unique. Targets written for plugin
+  skills before this measured nothing.
 - Collector: a print-mode run (`entrypoint` `sdk-*`, e.g. a watcher or cron) is recorded with trigger `headless`,
   and its outward writes are counted as `writes_unattended` instead of `writes_without_approval`.
 - Collector: a short typed message right before the next command or skill starts ("open the branch") is classed as

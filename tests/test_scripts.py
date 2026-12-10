@@ -217,6 +217,15 @@ class MetricsExamsRetentionTest(Base):
         out = run("metrics.py", [self.run_dir, "skill:demo-skill:pushes_per_episode"], self.env).stdout.split()
         self.assertEqual(out, ["1.0", "2"])
 
+    def test_metric_plugin_skill(self):
+        # Plugin skills are stored as <plugin>__<name>.json; both the full and the bare name must find them.
+        ep = {"start": "2026-01-01T00:00:00Z", "actions": {"git_push": 3}, "signals": []}
+        with open(os.path.join(self.run_dir, "episodes", "kit__helper.json"), "w") as fh:
+            json.dump([ep], fh)
+        for name in ("skill:kit:helper:pushes_per_episode", "skill:helper:pushes_per_episode"):
+            out = run("metrics.py", [self.run_dir, name], self.env).stdout.split()
+            self.assertEqual(out, ["3.0", "1"], name)
+
     def test_exams_empty(self):
         run("exams.py", ["list"], self.env)
 
