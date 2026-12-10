@@ -51,8 +51,19 @@ def ts(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+def episode_file(run_dir, skill):
+    """The episode file of a skill. Plugin skills are stored as <plugin>__<name>.json; a bare name that matches
+    exactly one such file (older targets were written as skill:<name>:<measure>) resolves to it."""
+    folder = os.path.join(run_dir, "episodes")
+    path = os.path.join(folder, CFG.safe_name(skill) + ".json")
+    if os.path.exists(path) or ":" in skill or not os.path.isdir(folder):
+        return path
+    hits = [f for f in os.listdir(folder) if f.endswith("__" + CFG.safe_name(skill) + ".json")]
+    return os.path.join(folder, hits[0]) if len(hits) == 1 else path
+
+
 def episodes(run_dir, skill, after=None, before=None):
-    eps = load(os.path.join(run_dir, "episodes", CFG.safe_name(skill) + ".json"), []) or []
+    eps = load(episode_file(run_dir, skill), []) or []
     out = []
     for e in eps:
         t = ts(e.get("start"))
@@ -95,6 +106,7 @@ def compute(run_dir, name, after=None, before=None):
     if parts[0] == "skill" and len(parts) >= 3:   # plugin skills contain ':' (plugin:skill)
         eps = episodes(run_dir, ":".join(parts[1:-1]), after, before)
         n = len(eps)
+        what = parts[-1]
         if not eps:
             return None, 0
         what = parts[-1]

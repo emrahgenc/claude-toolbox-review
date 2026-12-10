@@ -257,6 +257,15 @@ class MetricsExamsRetentionTest(Base):
         self.assertEqual(m("skill:demo-skill:corrections_per_episode"), ["1.0", "1"])   # n=5 is past the window
         self.assertEqual(m("skill:demo-skill:first_turn_total_cost_median"), ["None", "0"])   # would look free
 
+    def test_bare_name_finds_a_plugin_skill(self):
+        # Plugin skills are stored as <plugin>__<name>.json; older targets name them without the plugin.
+        rd = os.path.join(self.tmp, "barerun")
+        fakehome.write(os.path.join(rd, "episodes", "kit__solo.json"), json.dumps(
+            [{"start": "2026-01-01T00:00:00Z", "actions": {"git_push": 3}, "signals": []}]))
+        for name in ("skill:kit:solo:pushes_per_episode", "skill:solo:pushes_per_episode"):
+            out = run("metrics.py", [rd, name], self.env).stdout.split()
+            self.assertEqual(out, ["3.0", "1"], name)
+
     def test_exams_empty(self):
         run("exams.py", ["list"], self.env)
 
