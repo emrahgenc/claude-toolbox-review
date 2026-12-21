@@ -25,6 +25,9 @@ writing a news digest; you bring items where you can say "this gives component X
 - Optional focus questions ("is there a new field for progressive loading?").
 - Assumptions marked "to verify" in the charter: confirm or refute each from an official source and report the result in
   a separate "Charter assumptions" section.
+- Standards registry entries due for a re-check (name, current version, date checked, source): the registry tells a
+  sensor which version of a standard (OWASP Top 10, WCAG, NIST, ISO …) is current, so skills that cite an older one get
+  flagged. Confirm or correct each from the standard body's own site and report it in "Standards registry".
 
 ## Sources — in priority order
 
@@ -46,6 +49,9 @@ writing a news digest; you bring items where you can say "this gives component X
    context editing and compaction, narrowing tool output, delegating to subagents and choosing models.
 4. **Examples**: work in the official skill and plugin repositories that resembles these components; the **concrete
    pattern** worth taking (file layout, scripts, eval structure).
+5. **Standards registry** (only the entries in the brief): is the registry's current version still the latest
+   published one (not a draft or release candidate)? Sources: the standard body itself (owasp.org, w3.org, nist.gov,
+   iso.org, first.org …); a vendor blog alone is not enough.
 
 ## Rules
 
@@ -77,6 +83,9 @@ writing a news digest; you bring items where you can say "this gives component X
 
 ### Charter assumptions
 - <assumption> — true | false | unclear · <what the official source says> · Source: <URL>
+
+### Standards registry
+- <registry id> — confirmed <version> | changed: <old> → <new> (published <date>) | unclear · Source: <URL>
 
 **Not found**: <searched for but not found, or "none">
 ```

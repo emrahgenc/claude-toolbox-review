@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a
+  registry of current versions (`defaults/standards.json`, overridable in the data folder): an older version, an OWASP
+  Top 10 code used with its 2021 category (A03 was injection; in 2025 it is software supply chain failures), or a bare
+  code whose meaning changed. New scorecard row, `knowledge:stale_refs[:<component>]` metric, `knowledge` budgets;
+  the component analyst reads the rows, the scout re-checks registry entries older than 180 days.
 - Metrics: `skill:<plugin>:<name>:<measure>` works for plugin skills (it was rejected as an unknown metric), and a
   bare `skill:<name>:<measure>` finds a plugin skill's episodes when the name is unique. Targets written for plugin
   skills before this measured nothing.

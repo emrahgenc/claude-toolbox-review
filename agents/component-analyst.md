@@ -22,7 +22,8 @@ not change files: you return a list of recommendations; the user decides.
 - **Charter** path (usually `~/.claude/toolbox-review/CHARTER.md`) — read §2 (values) and §5 (budgets) first.
 - **Component**: kind (skill | agent | hook set | context layer | plugin portfolio), name, definition file paths.
 - **Run folder** `~/.claude/toolbox-review/runs/<run>/`: `summary.json` (usage in the period), `inventory.json`
-  (static inventory), and `episodes/<name>.json` if the component is a skill that ran (`:` in names becomes `__`).
+  (static inventory), `episodes/<name>.json` if the component is a skill that ran (`:` in names becomes `__`), and
+  `knowledge.json` (standards cited in skill texts against the standards registry: rows whose `component` is this one).
 - **Earlier decisions**: recommendations for this component that were rejected, deferred or applied.
 - External scan notes, if any (new Claude Code features, model changes, good practice).
 
@@ -88,7 +89,10 @@ prohibitions in a tool, not only in text; output that leads with the outcome)? W
 value or budget (V1…V10, §5 row).
 
 **5 · Maintenance.** Broken paths or scripts, files outside git, outdated facts (versions, tool names), a new feature
-from the external scan with concrete benefit for this component.
+from the external scan with concrete benefit for this component. An outdated standard (a `knowledge.json` row for this
+component): read the line, propose the current edition named with its version ("OWASP Top 10:2025 A05 Injection", not a
+bare "A03") and say what the newer edition adds that the component's checks miss — only what the registry's source
+supports; anything more goes under "Watch".
 
 ## Respect earlier decisions
 

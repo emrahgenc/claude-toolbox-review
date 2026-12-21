@@ -176,6 +176,92 @@ class SensorsTest(Base):
         self.assertIn("| Measure |", self.outputs["scorecard.py"])
 
 
+class KnowledgeTest(Base):
+    """Standards cited in skill and agent texts against the standards registry (knowledge.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super(KnowledgeTest, cls).setUpClass()
+        claude, data = cls.paths["claude"], cls.paths["data"]
+        fakehome.write(os.path.join(claude, "skills", "sec-review", "SKILL.md"), fakehome.skill_md(
+            "sec-review", "Reviews security.",
+            "Check security with the OWASP Top 10: access control (A01), injection (A03), audit log gaps (A09).\n"
+            "No token in localStorage (OWASP A02).\n"
+            "Accessibility: WCAG 2.1 AA; error identification WCAG 3.3.1; see also WCAG 2.2 and the WCAG 3.0 draft.\n"
+            "Incident handling follows NIST SP 800-61r2.\n"
+            "ASVS 5.0.0 level 2.\n"
+            "Our DemoStd v2 rules.\n"
+            "\n\n\n\n"
+            "Paper size A04 is fine here.\n"))
+        fakehome.write(os.path.join(claude, "skills", "sec-review", "references", "compliance.md"),
+                       "# Compliance\n\nISO/IEC 27001:2013 controls.\n\nOWASP Top 10 2021: A03 Injection.\n")
+        fakehome.write(os.path.join(claude, "agents", "sec-agent.md"),
+                       "---\nname: sec-agent\ndescription: Scores findings.\ntools: Read\n---\n\nUse CVSS 3.1 scores.\n")
+        fakehome.write(os.path.join(data, "standards.json"), json.dumps({"standards": {
+            "cvss": {"verified": "2020-01-01"},
+            "demo-std": {"name": "DemoStd", "current": "3", "verified": "2026-12-01", "mention": "\\bDemoStd\\b",
+                         "version": "\\bDemoStd\\s*v(\\d)\\b"}}}))
+        cls.out = run("knowledge.py", ["--run-dir", cls.run_dir, "--today", "2026-12-21"], cls.env).stdout
+        with open(os.path.join(cls.run_dir, "knowledge.json"), encoding="utf-8") as fh:
+            cls.k = json.load(fh)
+        cls.rows = cls.k["checks"]
+
+    def find(self, **kw):
+        return [r for r in self.rows if all(r.get(k) == v for k, v in kw.items())]
+
+    def test_old_owasp_numbering_fails_and_names_the_current_code(self):
+        hit = self.find(status="FAIL", standard="owasp-top10", found="A03")
+        self.assertEqual(len(hit), 1, self.out)
+        self.assertTrue(hit[0]["file"].endswith("sec-review/SKILL.md"))
+        self.assertIn("A05", hit[0]["reason"])
+        self.assertIn("Software Supply Chain Failures", hit[0]["reason"])
+
+    def test_codes_that_mean_the_same_in_every_edition_pass(self):
+        self.assertFalse(self.find(found="A01") + self.find(found="A09"), self.out)
+
+    def test_bare_code_whose_meaning_changed_is_ambiguous(self):
+        hit = self.find(status="WARN", found="A02")
+        self.assertEqual(len(hit), 1, self.out)
+        self.assertIn("Security Misconfiguration", hit[0]["reason"])
+
+    def test_codes_need_an_owasp_context(self):
+        self.assertFalse(self.find(found="A04"), self.out)
+
+    def test_outdated_versions_warn(self):
+        for std, version in (("wcag", "2.1"), ("nist-sp-800-61", "2"), ("iso-iec-27001", "2013"),
+                             ("owasp-top10", "2021"), ("cvss", "3.1"), ("demo-std", "2")):
+            self.assertEqual(len(self.find(status="WARN", standard=std, found=version)), 1, (std, version, self.out))
+
+    def test_edition_named_nearby_is_not_old_numbering(self):
+        self.assertFalse([r for r in self.find(found="A03") if r["file"].endswith("compliance.md")], self.out)
+
+    def test_current_draft_and_criterion_numbers(self):
+        self.assertFalse(self.find(standard="wcag", found="2.2"))
+        self.assertEqual(len(self.find(status="INFO", standard="wcag", found="3.0")), 1)
+        self.assertFalse(self.find(standard="wcag", found="3.3"))       # success criterion 3.3.1, not a version
+        self.assertFalse(self.find(standard="owasp-asvs"))                # 5.0.0 equals the current 5.0
+
+    def test_agents_are_scanned(self):
+        self.assertEqual(self.find(standard="cvss", found="3.1")[0]["component"], "sec-agent")
+
+    def test_registry_due_and_user_override(self):
+        due = [d["id"] for d in self.k["registry"]["due"]]
+        self.assertEqual(due, ["cvss"])
+        self.assertTrue(self.find(area="registry", status="WARN", standard="cvss"))
+
+    def test_counts_metric_and_scorecard(self):
+        self.assertEqual(self.k["stale_references"], 8, self.out)
+        self.assertEqual(self.k["components"]["sec-review"]["stale"], 7)
+        out = run("metrics.py", [self.run_dir, "knowledge:stale_refs"], self.env).stdout.split()
+        self.assertEqual(out, ["8", "1"])
+        out = run("metrics.py", [self.run_dir, "knowledge:stale_refs:sec-agent"], self.env).stdout.split()
+        self.assertEqual(out, ["1", "1"])
+        run("scorecard.py", [self.run_dir], self.env)
+        rows = {r["key"]: r for r in self.json("scorecard.json")["rows"]}
+        self.assertEqual(rows["knowledge_stale"]["status"], "OVER")
+        self.assertIn("registry: 1 to re-check", rows["knowledge_stale"]["note"])
+
+
 class LedgerTest(Base):
     def test_life_cycle_menu_and_target(self):
         recs = [

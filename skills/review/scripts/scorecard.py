@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Scorecard for one Toolbox Review run: every charter budget, its value today, the threshold, and the trend.
 
-Reads the run folder (summary.json, inventory.json, health.json, security.json, forge.json, git.json), the ledger and
-the budgets (plugin defaults overlaid with ~/.claude/toolbox-review/budgets.json). Writes scorecard.json into the run
-folder and prints a Markdown table. Labels are English; the review translates them into the user's language when it
-writes the report. The trend compares with the most recent earlier run that has a scorecard.
+Reads the run folder (summary.json, inventory.json, health.json, security.json, knowledge.json, forge.json, git.json),
+the ledger and the budgets (plugin defaults overlaid with ~/.claude/toolbox-review/budgets.json). Writes scorecard.json
+into the run folder and prints a Markdown table. Labels are English; the review translates them into the user's
+language when it writes the report. The trend compares with the most recent earlier run that has a scorecard.
 
 Usage: scorecard.py RUN_DIR
 """
@@ -89,6 +89,18 @@ def main():
     if sc:
         row(rows, "security_fail", "Security: findings", sc.get("FAIL", 0), "<= %d FAIL" % b["security"]["max_fail"],
             sc.get("FAIL", 0) <= b["security"]["max_fail"], "%d warnings" % sc.get("WARN", 0))
+
+    kn = load(os.path.join(run_dir, "knowledge.json"))
+    if "stale_references" in kn:
+        kb = b.get("knowledge", {})
+        stale = kn["stale_references"]
+        worst = sorted(((k, v.get("stale", 0)) for k, v in (kn.get("components") or {}).items() if v.get("stale")),
+                       key=lambda kv: -kv[1])
+        due = len((kn.get("registry") or {}).get("due", []))
+        row(rows, "knowledge_stale", "Outdated standard references in skill texts", stale,
+            "<= %d" % kb.get("max_stale", 0), stale <= kb.get("max_stale", 0),
+            "; ".join(x for x in (", ".join("%s %d" % kv for kv in worst)[:160],
+                                  "registry: %d to re-check" % due if due else "") if x))
 
     skills = summary.get("skills", {})
     eps = sum(v.get("episodes", 0) for v in skills.values())

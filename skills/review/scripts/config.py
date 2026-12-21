@@ -51,6 +51,12 @@ def budgets():
     return _merge(_load(os.path.join(DEFAULTS, "budgets.json")), _load(os.path.join(data_dir(), "budgets.json")))
 
 
+def standards():
+    """{id: entry} of the standards registry (defaults/standards.json overlaid with the data folder's copy)."""
+    return _merge(_load(os.path.join(DEFAULTS, "standards.json")),
+                  _load(os.path.join(data_dir(), "standards.json"))).get("standards", {})
+
+
 def charter_path():
     p = os.path.join(data_dir(), "CHARTER.md")
     return p if os.path.exists(p) else os.path.join(PLUGIN_SKILL_DIR, "templates", "CHARTER.md")

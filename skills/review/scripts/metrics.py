@@ -17,6 +17,9 @@ Names:
   always_loaded_tokens | always_loaded:<part> every-session load (inventory.json), tokens or a part's chars
   security:prod_guard                         1 if production commands are guarded by a PreToolUse hook, else 0
   security:broad_permission_files             permission files with at least one broad allow rule
+  knowledge:stale_refs | knowledge:stale_refs:<component>
+                                              standard references older than the registry's current version, or
+                                              OWASP codes in an old numbering (knowledge.json)
   forge:median_review_threads | git:post_merge_fix_mrs
 """
 import argparse
@@ -115,6 +118,18 @@ def compute(run_dir, name, after=None, before=None):
         rows = [c for c in sec.get("checks", []) if c.get("area") == "permissions" and "broad:" in c.get("reason", "")
                 and (c.get("name", "").startswith("user ") or "settings.local.json" in c.get("name", ""))]
         return len(rows), 1
+    if parts[0] == "knowledge" and len(parts) >= 2 and parts[1] == "stale_refs":
+        k = load(os.path.join(run_dir, "knowledge.json"), {}) or {}
+        if "components" not in k:
+            return None, 0
+        if len(parts) == 2:
+            return k.get("stale_references", 0), 1
+        comp = ":".join(parts[2:])   # component names may contain ':' (plugin:skill)
+        if comp not in k["components"]:
+            hits = [c for c in k["components"] if c.endswith(":" + comp)]
+            comp = hits[0] if len(hits) == 1 else comp
+        c = k["components"].get(comp)
+        return (c.get("stale", 0), 1) if c else (None, 0)
     if name in ("forge:median_review_threads", "gitlab:median_review_threads"):
         f = os.path.join(run_dir, "forge.json")
         t = (load(f if os.path.exists(f) else os.path.join(run_dir, "gitlab.json"), {}) or {}).get("total") or {}

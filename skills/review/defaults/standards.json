@@ -1,0 +1,109 @@
+{
+  "_note": "Standards registry for knowledge.py: the current version of each standard your skills may cite, with its source and the date it was last checked. Copy entries to ~/.claude/toolbox-review/standards.json to correct or add one; entries merge key by key. The scout re-checks entries older than budgets.json knowledge.registry_max_age_days.",
+  "standards": {
+    "owasp-top10": {
+      "name": "OWASP Top 10",
+      "current": "2025",
+      "verified": "2026-12-21",
+      "source": "https://owasp.org/Top10/2025/0x00_2025-Introduction/",
+      "tier": "standard",
+      "mention": "\\bOWASP\\s+Top\\s*(?:10|Ten)\\b",
+      "version": "\\bOWASP\\s+Top\\s*(?:10|Ten)\\s*(?::|-|–|\\()?\\s*(20\\d\\d)\\b",
+      "codes": {
+        "pattern": "\\bA(0[1-9]|10)(?::(20\\d\\d))?\\b",
+        "context": "\\bOWASP\\b",
+        "context_lines": 3,
+        "categories": {
+          "access-control": {"codes": {"2021": "A01", "2025": "A01"}, "title": "Broken Access Control",
+                             "words": ["access control", "authorization", "authorisation", "idor", "privilege", "yetki", "erişim"]},
+          "crypto": {"codes": {"2021": "A02", "2025": "A04"}, "title": "Cryptographic Failures",
+                     "words": ["cryptograph", "encryption", "crypto", "sensitive data", "şifreleme", "kripto"]},
+          "injection": {"codes": {"2021": "A03", "2025": "A05"}, "title": "Injection",
+                        "words": ["injection", "sql", "xss", "cross-site scripting", "enjeksiyon"]},
+          "insecure-design": {"codes": {"2021": "A04", "2025": "A06"}, "title": "Insecure Design",
+                              "words": ["insecure design", "threat model", "güvensiz tasarım", "tehdit model"]},
+          "misconfiguration": {"codes": {"2021": "A05", "2025": "A02"}, "title": "Security Misconfiguration",
+                               "words": ["misconfiguration", "hardening", "default config", "yanlış yapılandırma", "yapılandırma hatası"]},
+          "components": {"codes": {"2021": "A06"}, "title": "Vulnerable and Outdated Components",
+                         "words": ["outdated component", "vulnerable component", "vulnerable and outdated", "eski bileşen"]},
+          "supply-chain": {"codes": {"2025": "A03"}, "title": "Software Supply Chain Failures",
+                           "words": ["supply chain", "dependency", "dependencies", "lockfile", "lock file", "tedarik zinciri", "bağımlılık"]},
+          "authentication": {"codes": {"2021": "A07", "2025": "A07"}, "title": "Authentication Failures",
+                             "words": ["authentication", "session", "credential stuffing", "kimlik doğrulama", "oturum"]},
+          "integrity": {"codes": {"2021": "A08", "2025": "A08"}, "title": "Software or Data Integrity Failures",
+                        "words": ["integrity", "deserialization", "deserialisation", "bütünlük"]},
+          "logging": {"codes": {"2021": "A09", "2025": "A09"}, "title": "Security Logging and Alerting Failures",
+                      "words": ["logging", "monitoring", "alerting", "audit log", "log", "izleme", "alarm"]},
+          "ssrf": {"codes": {"2021": "A10"}, "title": "Server-Side Request Forgery",
+                   "words": ["ssrf", "server-side request forgery"]},
+          "exceptional-conditions": {"codes": {"2025": "A10"}, "title": "Mishandling of Exceptional Conditions",
+                                     "words": ["exceptional condition", "exception handling", "error handling", "fail open", "fail-open", "istisna", "hata yönetimi", "hata yutma"]}
+        }
+      }
+    },
+    "wcag": {
+      "name": "WCAG",
+      "current": "2.2",
+      "drafts": ["3", "3.0"],
+      "verified": "2026-12-21",
+      "source": "https://www.w3.org/WAI/WCAG3",
+      "tier": "standard",
+      "mention": "\\bWCAG\\b",
+      "version": "\\bWCAG\\s*v?(\\d(?:\\.\\d)?)(?![.\\d])"
+    },
+    "nist-sp-800-61": {
+      "name": "NIST SP 800-61 (incident response)",
+      "current": "3",
+      "verified": "2026-12-21",
+      "source": "https://csrc.nist.gov/pubs/sp/800/61/r3/final",
+      "tier": "standard",
+      "mention": "\\b800-61(?!\\d)",
+      "version": "\\b800-61\\s*(?:r|rev\\.?\\s*|revision\\s*)(\\d)\\b"
+    },
+    "nist-csf": {
+      "name": "NIST Cybersecurity Framework",
+      "current": "2.0",
+      "verified": "2026-12-21",
+      "source": "https://www.nist.gov/news-events/news/2024/02/nist-releases-version-20-landmark-cybersecurity-framework",
+      "tier": "standard",
+      "mention": "\\bNIST\\s+CSF\\b|\\bCybersecurity\\s+Framework\\b",
+      "version": "(?:\\bNIST\\s+CSF|\\bCybersecurity\\s+Framework(?:\\s*\\(CSF\\))?)\\s*v?(\\d\\.\\d)\\b"
+    },
+    "owasp-asvs": {
+      "name": "OWASP ASVS",
+      "current": "5.0",
+      "verified": "2026-12-21",
+      "source": "https://github.com/OWASP/ASVS",
+      "tier": "standard",
+      "mention": "\\bASVS\\b",
+      "version": "\\bASVS\\s*v?(\\d+(?:\\.\\d+){0,2})\\b"
+    },
+    "cvss": {
+      "name": "CVSS",
+      "current": "4.0",
+      "verified": "2026-12-21",
+      "source": "https://nvd.nist.gov/general/news/cvss-v4-0-official-support",
+      "tier": "standard",
+      "mention": "\\bCVSS\\b",
+      "version": "\\bCVSS\\s*v?(\\d\\.\\d)\\b"
+    },
+    "iso-iec-25010": {
+      "name": "ISO/IEC 25010 (software product quality)",
+      "current": "2023",
+      "verified": "2026-12-21",
+      "source": "https://webstore.iec.ch/en/publication/90024",
+      "tier": "standard",
+      "mention": "\\b25010\\b",
+      "version": "\\b25010\\s*:\\s*(\\d{4})\\b"
+    },
+    "iso-iec-27001": {
+      "name": "ISO/IEC 27001 (information security management)",
+      "current": "2022",
+      "verified": "2026-12-21",
+      "source": "https://www.iso.org/standard/27001",
+      "tier": "standard",
+      "mention": "\\b27001\\b",
+      "version": "\\b27001\\s*:\\s*(\\d{4})\\b"
+    }
+  }
+}

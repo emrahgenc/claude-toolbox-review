@@ -8,5 +8,6 @@
   "complexity": { "additions_per_simplification": 3 },
   "retention_days": 90,
   "health": { "max_fail": 0 },
-  "security": { "max_fail": 0 }
+  "security": { "max_fail": 0 },
+  "knowledge": { "max_stale": 0, "registry_max_age_days": 180 }
 }

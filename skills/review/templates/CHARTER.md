@@ -43,7 +43,7 @@ Fourteen areas in four families. **Lens** = the review agent that looks at it (a
 |---|---|---|---|---|---|
 | **D1 Component health** | Does each component work; how often do you correct it? | Session episodes, memory feedback notes | component-analyst | Corrections, interruptions, rejections per episode | Weekly (used ones) |
 | **D2 Form and fit** | Is each capability in the right tool (skill, agent, hook, script, rule, memory)? Overlaps, unused, growing? | Inventory, usage counts | portfolio-architect | Conversion candidates, overlapping pairs, budget overruns (§5) | Monthly |
-| **D7 Knowledge and memory** | Is memory clean; should notes be promoted to rules or skills; do skill texts match reality (paths, commands, versions)? | Memory folders, broken links, paths named in skills | portfolio-architect | Index size, broken links, promotion candidates, stale paths | Monthly |
+| **D7 Knowledge and memory** | Is memory clean; should notes be promoted to rules or skills; do skill texts match reality (paths, commands, versions)? | Memory folders, broken links, paths named in skills, standards cited in skills against the standards registry | portfolio-architect · component-analyst (cited standards) | Index size, broken links, promotion candidates, stale paths, outdated standard references | Monthly |
 
 ### B. Value and outcome — what does it add, what does it cost?
 
@@ -77,7 +77,7 @@ Fourteen areas in four families. **Lens** = the review agent that looks at it (a
  CHARTER (this file)  ── values, areas, budgets, decision rights ── only you change it
         │
  SENSORS (deterministic, local, free)
-   session episodes · inventory · git · forge · health · security/secrets · team repository inventory
+   session episodes · inventory · git · forge · health · security/secrets · cited standards · team repository inventory
         │  run folder: ~/.claude/toolbox-review/runs/<run>/
  LENSES (agents, read only, in parallel)
    component-analyst (D1,D3) · portfolio-architect (D2,D3,D7,D11,D12) · process-analyst (D4,D5)
@@ -104,6 +104,7 @@ the scorecard reads it. Change both together.
 | Text loaded in every session (deferred tool names included — estimate) | ≤ 6,000 tokens; target 4,000 | Paid in every session before any work starts |
 | SKILL.md size | ≤ 500 lines (exceptions in `budgets.json`). Over it: candidate for moving detail to `references/` | Official guidance keeps SKILL.md under 500 lines; it loads on every call |
 | Memory index (MEMORY.md) | ≤ 200 lines | Only the first 200 lines or 25 KB load in a session; the rest is not seen |
+| Outdated standard references | 0 (registry entries re-checked every 180 days) | A skill that teaches an old edition of a standard teaches it to every run, and no correction will catch it |
 | Regression | Corrections per episode up more than 50 %, or run cost up more than 20 % | `ledger.py check` |
 | Round cost | Weekly ≤ 8 analyses; monthly full round ≤ 15 | Maintenance is a cost too |
 | Complexity | At least 1 simplification or pruning for every 3 additions applied | Every recommendation adds text; without pruning the architecture bloats |

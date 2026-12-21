@@ -69,6 +69,7 @@ python3 -I $S/collect_episodes.py [--since …]          # prints <run> and its 
 python3 -I $S/inventory.py --run-dir <run folder>
 python3 -I $S/health.py    --run-dir <run folder>
 python3 -I $S/security.py  --run-dir <run folder> [--deep]   # --deep monthly/quarterly: also scans recent transcripts
+python3 -I $S/knowledge.py --run-dir <run folder>   # standards cited in skill texts vs the standards registry
 python3 -I $S/forge_sensor.py --run-dir <run folder>   # monthly/quarterly, when forge.type is set
 python3 -I $S/git_sensor.py   --run-dir <run folder>   # every round; uses forge.json when present
 python3 -I $S/scorecard.py <run folder>               # Markdown scorecard
@@ -104,7 +105,8 @@ the answer you expect.** Every brief names the charter path, the run folder and 
 
 - **component-analyst** (one per component): kind and name · definition file paths · `episodes/<name>.json` if any (file
   names replace `:` with `__`) · this component's earlier recommendations (`ledger.py show --component <name> --json`:
-  title, status, reason).
+  title, status, reason) · its outdated standard references, if any (`knowledge.json` → `checks` with this
+  `component`).
 - **portfolio-architect**: earlier portfolio recommendations · titles of this round's component findings.
 - **safety-auditor**: the content of `health-extra.md` · earlier security recommendations.
 - **process-analyst**: applied recommendations and their targets · note that team processes stay report-only.
@@ -112,7 +114,8 @@ the answer you expect.** Every brief names the charter path, the run folder and 
   (paths from `inventory.json`) — and the latest `report.md`.
 - **scout**: last scan date and version (`ledger.py meta last_scout_at`, `last_scout_version`) · versions seen
   (`summary.json` → `claude_versions_seen`) · component names, kinds and one-line purposes · the charter's "to verify"
-  assumptions. **No transcript content, people, company or repository names.**
+  assumptions · standards registry entries due for a re-check (`knowledge.json` → `registry.due`: name, current
+  version, date checked, source). **No transcript content, people, company or repository names.**
 
 If `Agent` says the type is not found (agent files added after this session started appear only after a while; a new
 session is cleanest), start `Plan` instead (no write tools) with this first line: "First read
@@ -123,6 +126,10 @@ session is cleanest), start `Plan` instead (no write tools) with this first line
 
 1. Merge the agents' findings; drop duplicates; turn external news into concrete component recommendations (what
    cannot be tied to a component is "information"). A sensor false alarm becomes a "sensor fix" recommendation.
+   An outdated standard reference (`knowledge.json`) becomes a skill fix (`kind` knowledge, `plain_group` skill: name
+   the standard with its edition and update what changed). A scout correction to the standards registry becomes a
+   recommendation to update `standards.json` in the data folder (`plain_group` measure); an entry the scout confirmed
+   only needs its `verified` date moved there.
 2. Order: real security and continuity risks first, then impact per effort. Prefer simplifications (charter §5
    complexity rule). Mark one-way doors.
 3. Write `<run folder>/recs.json` and register it: `ledger.py add --run <run> --file …/recs.json`. Each item has two
@@ -209,7 +216,8 @@ below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost
    trailer.
 7. `ledger.py set <id> applied --commit <sha>` (`--commit none` outside git).
 8. **Target:** pick the measure that proves this recommendation's promise (`metrics.py` names, e.g.
-   `skill:<name>:pushes_per_episode`, `always_loaded_tokens`, `security:prod_guard`) and record it:
+   `skill:<name>:pushes_per_episode`, `always_loaded_tokens`, `security:prod_guard`, `knowledge:stale_refs:<component>`)
+   and record it:
    `ledger.py target <id> <measure> --goal <goal> --baseline-run <this run>` (the baseline comes from episodes before
    the change). If no number fits, `ledger.py edit <id> target_note="<how to check by eye>"`.
 9. Approved retention deletion: `retention.py --apply`.

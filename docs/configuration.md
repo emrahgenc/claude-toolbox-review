@@ -38,8 +38,27 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `complexity.additions_per_simplification` | 3 | At least one simplification per this many additions |
 | `retention_days` | 90 | Episode files older than this are offered for deletion |
 | `health.max_fail`, `security.max_fail` | 0 | Allowed FAIL rows |
+| `knowledge.max_stale` | 0 | Outdated standard references allowed in skill and agent texts |
+| `knowledge.registry_max_age_days` | 180 | A standards registry entry not checked for longer is handed to the scout to re-check |
 
 Keep the charter's §5 and `budgets.json` in step: the charter explains, the JSON is what the scorecard reads.
+
+## standards.json
+
+The registry the knowledge sensor checks skill and agent texts against: for each standard (OWASP Top 10, WCAG, NIST SP
+800-61, NIST CSF, OWASP ASVS, CVSS, ISO/IEC 25010, ISO/IEC 27001) its current version, the date it was checked, the
+source, and the patterns that find it in a text. OWASP Top 10 also carries its codes per edition, so a code used with
+its 2021 category is caught. [The defaults](../skills/review/defaults/standards.json) merge key by key with
+`~/.claude/toolbox-review/standards.json`: correct one field, or add a standard your skills rely on:
+
+```json
+{"standards": {"my-standard": {"name": "My Standard", "current": "3", "verified": "2026-12-21",
+  "source": "https://example.org/my-standard", "mention": "\\bMyStd\\b", "version": "\\bMyStd\\s*v(\\d)\\b"}}}
+```
+
+`mention` finds the standard, `version` captures its version (one group); `drafts` lists versions that are drafts.
+Monthly rounds give entries older than `knowledge.registry_max_age_days` to the scout, which confirms or corrects them
+from the standard body's own site; a correction comes to you as a recommendation.
 
 ## CHARTER.md
 
@@ -51,12 +70,12 @@ never edits it.
 
 ```
 ~/.claude/toolbox-review/
-  config.json  budgets.json  CHARTER.md
+  config.json  budgets.json  standards.json  CHARTER.md
   ledger.json            every recommendation, its status history, baseline and target measure
   exams.json             replayable cases that guard skill changes
   state.json             what period was last reviewed
   runs/<yyyymmdd-hhmmss>/
-    summary.json  inventory.json  health.json  security.json  git.json  forge.json  scorecard.json
+    summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json
     episodes/<skill>.json   short summaries of each run of a skill (deleted after retention_days)
     recs.json  report.md
   backups/<recommendation id>/   copies of files outside git, taken before a change

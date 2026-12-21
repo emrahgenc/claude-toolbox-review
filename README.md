@@ -25,6 +25,7 @@ Nothing changes without your approval. Nothing leaves your machine.
 | Security | Broad permission rules, production commands guarded only by prose, plain-text secrets in settings (values never printed), unpinned sources |
 | Continuity | Hooks and scripts that silently broke, components outside git, a toolbox with no remote copy, expired logins |
 | Memory | MEMORY.md over the 200-line load limit, broken links, notes that should become rules |
+| Knowledge currency | A review skill that still teaches the 2021 OWASP Top 10 numbering ("injection (A03)"; in 2025 A03 is supply chain), WCAG 2.1 where 2.2 is current — checked against a registry of current standard versions |
 | Process and quality | How your merge/pull requests fare in review (GitLab or GitHub, read only), fixes after merge, AI share of your commits |
 | Technology radar | New Claude Code and model features, tied to the components they would improve |
 | Values | Whether your toolbox follows the rules you wrote down (approval gates, evidence, privacy) |

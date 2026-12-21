@@ -7,7 +7,7 @@ around one loop:
  CHARTER  ── your values, 14 areas, budgets, decision rights ── only you change it
     │
  SENSORS  (Python, local, deterministic, no model)
-    session episodes · inventory · health · security · git · forge · scorecard
+    session episodes · inventory · health · security · knowledge · git · forge · scorecard
     │      → ~/.claude/toolbox-review/runs/<run>/*.json
  LENSES   (read-only agents, in parallel)
     component-analyst · portfolio-architect · safety-auditor · process-analyst · values-auditor · scout
