@@ -42,6 +42,10 @@ section A. Show the user the job, the criteria, the search terms and the exam si
 question: right, or what to change? On a yes `mastery.py confirm <component>`. In a `--scheduled` round never create or
 confirm a profile or exams.
 
+**Where it stands.** `mastery.py level <component>` prints the level and what comes next; do that first. In `upkeep`, tell
+the user that recent rounds brought no gain and what would reopen it: a criterion or an exam it does not meet yet (the
+better way), or their wish to go on anyway (`mastery.py reopen <component>`).
+
 **3 · Look up.** `python3 -I $S/mastery.py brief <component>` prints a JSON brief. Start
 `toolbox-review:domain-scout` with **exactly that JSON** and nothing else: no component name, no path, no reason. Several
 components: all in one message. If the agent type is not found, skip this step and say so in the report. Do not replace it:
@@ -51,7 +55,8 @@ Save its JSON list to `<run folder>/scout-<component>.json` and run
 `python3 -I $S/mastery.py gate <component> --file … --run-dir <run folder>`, then `mastery.py scanned <component>`. The gate
 decides what counts, not your impression of a finding.
 
-**4 · Judge.** Start `toolbox-review:content-analyst` per component: profile path
+**4 · Judge.** In upkeep only when the gate kept a `required` or `retire` finding. Start
+`toolbox-review:content-analyst` per component: profile path
 (`~/.claude/toolbox-review/mastery/<component>.json`, `:` as `__`), definition file paths, run folder, charter path, report
 language, earlier recommendations (`ledger.py show --component <name> --json`). Not your own reading.
 
@@ -71,7 +76,54 @@ every change in it is `required` or `retire`. Only on `keep` go through SKILL.md
 - "How to tell it worked" describes a situation the set lacks: offer it as a new exam for the **next** change
   (`exams.py add`), never for the one being tested.
 
+**7 · Close the round.** For each component: `mastery.py round <component> --run-dir <run folder>`. The script works out
+what the round brought from the benches, findings and ledger entries; do not argue with it. Tell the user the level and
+what comes next in one line each. After a decision taken later (`decide`), run it again with the run the
+recommendations came from: it replaces that round's entry.
+
+## Levels and when to stop
+
+| Level | Reached when | Next |
+|---|---|---|
+| `draft` | A profile is written | The user confirms it |
+| `described` | Confirmed | An exam set |
+| `examined` | At least `exams.min_cases` exams | A look-up and a first tested change |
+| `improving` | A change was tested | Go on while rounds bring gains |
+| `upkeep` | `mastery.stop_after` rounds in a row without a gain | Look up half as often, only outdated or refuted knowledge |
+
+"No gain" is measured by one yardstick: job, criteria and exams. Change one of them and counting starts again. When a
+component passes nearly every exam, the script asks for harder ones before it grants upkeep: start
+`toolbox-review:exam-writer` as in exams.md section A and add to the brief the titles of the existing exams and the
+sentence "The component passes these; write three that a very good professional might still get wrong."
+
+Upkeep is not a verdict that nothing better exists. It says that this yardstick no longer shows a way up. Corrections
+from daily use still reach the component through the normal rounds.
+
+## Slimming: what does the current model no longer need?
+
+Texts collect help for models that have since been replaced. `mastery.py due` says `new model …` when a component now
+runs on a model it was never measured on. The work costs two benches, so it is a recommendation first (`kind`
+slimming, `plain_group` lighter: "Check whether <component> still needs all its instructions on the new model"). Once
+approved:
+
+1. **Does the text still add anything?** `bench.py start <component> --run-dir <run folder> --bare`, then exams.md section
+   B from step 4. The opponent is the same component without its text.
+   - `earns-its-place`: go on with 2; exams it won over the bare version show which passages carry it.
+   - `in-the-way`, `mixed`: the answers are better without the text; it narrows the model down. With `mixed` it also
+     carries something that must stay. Go on with 2 and look first for instructions that replace judgement by a short
+     checklist; if little can go, the text needs improving, not shrinking (steps 3-6).
+   - `adds-nothing`: for these exams the model does as well alone. Say so with its limit: exams do not cover team rules,
+     safety and formats others rely on. Offer to shrink the text to those. Retiring the component is a separate one-way
+     decision and never your recommendation from this alone.
+2. **What can go?** Start `toolbox-review:content-analyst` with the usual brief plus the line `slimming` and the result of
+   the bare test for the exams that are not held back.
+3. Show the user the passages it names in plain words and get one yes.
+4. Remove them in a draft and test it: exams.md section B with `--rule not-worse`. `bench.py tasks` lists lost lines that
+   read like safety, approval or privacy rules: put each back unless the user says that this one may go.
+5. `keep`: apply. `drop`: one second draft that puts back what the lost points need.
+
 ## In monthly rounds
 
-`mastery.py due` lists confirmed profiles whose look-up is due. Take the first `mastery.max_per_round` through steps 3-5;
-they count toward the round's cap on review agents, and the rest wait for the next round.
+`mastery.py due` lists confirmed profiles that need attention and why. `look-up`: take the first `mastery.max_per_round`
+through steps 3-5 and 7; they count toward the round's cap on review agents, the rest wait. `new model`: add the slimming
+recommendation above, nothing else. No bench runs in a `--scheduled` round.

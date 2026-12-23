@@ -101,6 +101,49 @@ they were run on. That is why the measure from real use in the ledger still has 
 To test a whole plugin against having no plugin at all, or in CI, use Claude Code's own `claude plugin eval`. The bench
 answers a different question: is this version better than the one before?
 
+## When is it good enough?
+
+Nobody declares a component finished, neither an agent nor the plugin. A script works out the level from what exists:
+
+| Level | Evidence |
+|---|---|
+| draft → described | You confirmed the job and what a good result looks like |
+| examined | There is an exam set |
+| improving | Changes are being tested, and at least one of the last rounds brought a gain |
+| upkeep | Two rounds in a row brought none |
+
+In upkeep the plugin stops looking for improvements and only checks, half as often, whether the knowledge a component
+rests on has been outdated or refuted. That keeps the effort where it pays.
+
+- **What counts as a round without a gain:** the look-up found nothing that fits, or the change did not score better.
+  Your "no" to a proposal does not count, nor does an update that only had to be not worse.
+- **What ends upkeep:** a new criterion, a new exam, or you (`mastery.py reopen`). Results are only comparable by the same
+  yardstick.
+- **What does not earn upkeep:** exams that are too easy. A component that passes nearly everything gets harder exams
+  first; only when those show no way up either does it move on.
+
+Upkeep means that this yardstick shows no further way up. It does not mean that nothing better exists.
+
+## Slimming: help the current model no longer needs
+
+Instructions pile up around the weaknesses of a model, and the model is replaced while they stay. The plugin notes which
+model every exam ran on. When a component starts running on another one, it suggests a check:
+
+1. **Without the text.** The component competes against itself with its instructions removed.
+
+   | Result | Meaning |
+   |---|---|
+   | earns its place | The answers are worse without the text |
+   | adds nothing | For these exams the model does as well alone |
+   | in the way | The answers are better without the text |
+   | mixed | Better on average, but something vital is lost |
+
+2. **Without the ballast.** Passages the model no longer needs are removed in a draft that must not score lower.
+
+Exams rarely show that a safety, approval or privacy rule is missing, because the rule matters on the one day it is
+needed. The script therefore lists every such line a draft loses, in several languages, and none goes without your word.
+Retiring a component is never recommended from this check alone.
+
 ## Phases
 
 | Phase | What | State |
@@ -108,5 +151,5 @@ answers a different question: is this version better than the one before?
 | 0 | Outdated standards in skill and agent texts, checked against a registry | done |
 | 1 | Mastery profiles, domain-scout, source gate, content-analyst, `mastery` mode | done |
 | 2 | Exam bench: old and new version compared on the same exams, some held back; a change that does not score better is not kept. Model judges are biased towards position, length and their own output ([survey](https://arxiv.org/abs/2411.15594)), so exact checks come first and the marking is blind | done |
-| 3 | Levels and a stopping rule: two rounds without a gain put a component into upkeep; removing old workarounds that newer models no longer need, proven by the same exams | planned |
+| 3 | Levels and a stopping rule: two rounds without a gain put a component into upkeep; removing old workarounds that newer models no longer need, tested by the same exams | done |
 | 4 | Knowledge shared by several components in one place | planned |

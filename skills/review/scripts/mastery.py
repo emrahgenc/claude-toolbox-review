@@ -13,6 +13,11 @@ Two rules are enforced here rather than left to instructions:
   * what may change a skill - `gate` ranks findings by their sources: none -> dropped; only community posts -> watch;
     "required" only with a standard behind it; anything else needs research or two independent places.
 
+When is it good enough? Nobody declares that; `level` works it out from the profile, the exams and the past rounds:
+  draft -> described (profile confirmed) -> examined (exam set) -> improving (a change was tested) -> upkeep
+Upkeep means: mastery.stop_after rounds in a row brought no gain by the same yardstick (job, criteria, exams). Then only
+outdated or refuted knowledge is looked for, half as often. New criteria or exams change the yardstick and end it.
+
   mastery.py candidates [--run-dir DIR]          maintained components with usage, cited standards, profile state
   mastery.py save --file profile.json            check and store a profile as a draft
   mastery.py confirm COMPONENT                   the user said yes to the stored profile
@@ -20,10 +25,15 @@ Two rules are enforced here rather than left to instructions:
   mastery.py brief COMPONENT                     the JSON brief for the domain-scout agent
   mastery.py gate COMPONENT --file F --run-dir D rank the scout's findings, write findings/<component>.json
   mastery.py scanned COMPONENT                   note that the look-up was done today
+  mastery.py round COMPONENT --run-dir D         close the round: gain, no-gain, nothing, updated or open, worked out from
+                                                 the run's benches, findings and ledger entries
+  mastery.py level [COMPONENT]                   how far each component is and what comes next
+  mastery.py reopen COMPONENT                    the user wants to go on although it is in upkeep
 """
 import argparse
 import datetime as dt
 import glob
+import hashlib
 import json
 import os
 import re
@@ -103,9 +113,89 @@ def age_days(iso):
         return None
 
 
-def is_due(p):
-    age = age_days(p.get("last_scan"))
-    return p.get("status") == "confirmed" and (age is None or age >= p.get("cadence_days", 90))
+# --- how far is it --------------------------------------------------------------------------------------------------
+
+def bench_exams(component):
+    return [x for x in (load(os.path.join(DATA, "exams.json"), {}) or {}).get("exams", [])
+            if x.get("skill") == component and x.get("mode") == "bench"]
+
+
+def yardstick(p, exams):
+    """Changes when the job, the criteria or the exams change: results before and after are not comparable then."""
+    text = json.dumps([p.get("job"), p.get("good"), sorted(x["id"] for x in exams)], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def streak(p, exams):
+    """Rounds in a row without a gain, measured by today's yardstick."""
+    now, n = yardstick(p, exams), 0
+    for r in reversed(p.get("rounds") or []):
+        if r["outcome"] in ("gain", "reopened") or r["yardstick"] != now:
+            break
+        n += r["outcome"] in ("no-gain", "nothing")   # `updated` and `open` say nothing about whether more is possible
+    return n
+
+
+def score(exams):
+    """Mean score of the installed version over the exams it has taken, or None."""
+    got = [x["runs"][-1]["score"] for x in exams if x.get("runs") and x["runs"][-1].get("score") is not None]
+    return sum(got) / float(len(got)) if got else None
+
+
+def level(p):
+    """(level, what comes next)"""
+    if p.get("status") != "confirmed":
+        return "draft", "show the profile to the user"
+    exams, rounds = bench_exams(p["component"]), p.get("rounds") or []
+    n, stop = streak(p, exams), settings().get("stop_after", 2)
+    if n >= stop:
+        first = next((r["exams"] for r in rounds if r.get("exams")), [])
+        renewed = any(x["id"] not in first for x in exams)
+        if exams and (score(exams) or 0) >= settings().get("ceiling", 0.95) and not renewed:
+            return "improving", "it passes nearly every exam, so they cannot show a gain any more: have harder ones added"
+        return "upkeep", "only outdated or refuted knowledge, every %d days" % cadence(p, "upkeep")
+    if len(exams) < CFG.config().get("exams", {}).get("min_cases", 4):
+        return "described", "have an exam set written"
+    if not any(r.get("models") for r in rounds):
+        return "examined", "look up, then test a first change"
+    return "improving", "%d of %d rounds without a gain" % (n, stop)
+
+
+def cadence(p, name=None):
+    days = p.get("cadence_days", 90)
+    return min(365, days * settings().get("upkeep_factor", 2)) if (name or level(p)[0]) == "upkeep" else days
+
+
+def plain_model(name):
+    return re.sub(r"\[.*\]$|-\d{8}$", "", name or "")
+
+
+def current_model(component):
+    """The model that did most of the component's latest run, as far as the last collections show it."""
+    for run_dir in sorted(glob.glob(os.path.join(DATA, "runs", "*")), reverse=True)[:10]:
+        eps = load(os.path.join(run_dir, "episodes", CFG.safe_name(component) + ".json")) or []
+        models = max(eps, key=lambda e: e.get("start") or "").get("models") if eps else None
+        if not models:
+            summary = load(os.path.join(run_dir, "summary.json"), {}) or {}
+            models = ((summary.get("usage") or {}).get("agents", {}).get(component) or {}).get("models")
+        models = {m: n for m, n in (models or {}).items() if m.startswith("claude-")}
+        if models:
+            return plain_model(max(sorted(models), key=lambda m: models[m]))
+    return None
+
+
+def due(p):
+    """Why this profile needs attention, as a list; empty when it does not."""
+    if p.get("status") != "confirmed":
+        return []
+    age, out = age_days(p.get("last_scan")), []
+    if age is None or age >= cadence(p):
+        out.append("look-up")
+    measured = {plain_model(m) for r in p.get("rounds") or [] for m in r.get("models") or []}
+    model = current_model(p["component"])
+    if measured and model and model not in measured:
+        out.append("new model %s (measured on %s)" % (model, ", ".join(sorted(measured))))
+    return out
 
 
 # --- what may leave the machine -------------------------------------------------------------------------------------
@@ -210,7 +300,7 @@ def cmd_candidates(a):
             else (agents.get(name) or {}).get("calls", 0)
         p = state.get(name)
         rows.append((-runs, name, kind, sorted((cited.get(name) or {}).get("standards", {})),
-                     "-" if not p else p["status"] + (", look-up due" if is_due(p) else "")))
+                     "-" if not p else level(p)[0] + (", due" if due(p) else "")))
     for runs, name, kind, standards, st in sorted(rows):
         print("%-40s %-6s runs %-4d profile %-22s cites %s" % (name, kind, -runs, st, ", ".join(standards) or "-"))
     if not rows:
@@ -226,7 +316,7 @@ def cmd_save(a):
         sys.exit("not saved:\n  " + "\n  ".join(bad))
     old = load(profile_path(p["component"]), {}) or {}
     p.update(kind=components()[p["component"]], status="draft", last_scan=old.get("last_scan"),
-             created=old.get("created") or today().isoformat())
+             created=old.get("created") or today().isoformat(), rounds=old.get("rounds") or [])
     p.setdefault("cadence_days", settings().get("cadence_days", 90))
     p.pop("confirmed_at", None)
     write(profile_path(p["component"]), p)
@@ -244,11 +334,11 @@ def cmd_confirm(a):
 
 
 def cmd_list(a):
-    rows = [p for p in profiles() if not a.due or is_due(p)]
+    rows = [p for p in profiles() if not a.due or due(p)]
     for p in rows:
         print("%-40s %-10s last look-up %-11s every %d days%s" % (
-            p["component"], p["status"], p.get("last_scan") or "never", p.get("cadence_days", 90),
-            "  DUE" if is_due(p) else ""))
+            p["component"], level(p)[0], p.get("last_scan") or "never", cadence(p),
+            "  DUE: " + "; ".join(due(p)) if due(p) else ""))
     if not rows:
         print("(none)")
 
@@ -268,8 +358,10 @@ def cmd_brief(a):
             known.append({f: k.get(f) for f in ("name", "version", "source", "tier", "checked")})
         else:
             held += 1
-    print(json.dumps({"domain_terms": p["domain_terms"], "since": p.get("last_scan"), "known": known},
-                     ensure_ascii=False, indent=2))
+    out = {"domain_terms": p["domain_terms"], "since": p.get("last_scan"), "known": known}
+    if level(p)[0] == "upkeep":
+        out["only"] = ["required", "retire"]
+    print(json.dumps(out, ensure_ascii=False, indent=2))
     if held:
         print("%d knowledge entr%s without a public source stay%s on this machine" % (
             held, "y" if held == 1 else "ies", "s" if held == 1 else ""), file=sys.stderr)
@@ -311,13 +403,15 @@ def rank(f, cfg):
 
 
 def cmd_gate(a):
-    profile(a.component)
+    upkeep = level(profile(a.component))[0] == "upkeep"
     findings = load(a.file)
     if not isinstance(findings, list):
         sys.exit("expected a JSON list of findings in %s" % a.file)
     kept, dropped = [], []
     for f in findings:
         out, why = rank(f, settings())
+        if not why and upkeep and out["class"] == "opportunity":
+            out.update({"class": "watch", "claimed_class": out.get("claimed_class", "opportunity"), "gate_note": "in upkeep"})
         (dropped if why else kept).append(dict(out, dropped=why) if why else out)
     kept.sort(key=lambda f: (CLASSES.index(f["class"]), TIERS.index(f["best_tier"])))
     path = os.path.join(a.run_dir, "findings", CFG.safe_name(a.component) + ".json")
@@ -332,7 +426,61 @@ def cmd_scanned(a):
     p = profile(a.component)
     p["last_scan"] = today().isoformat()
     write(profile_path(a.component), p)
-    print("%s looked up %s, next in %d days" % (a.component, p["last_scan"], p.get("cadence_days", 90)))
+    print("%s looked up %s, next in %d days" % (a.component, p["last_scan"], cadence(p)))
+
+
+def outcome(component, run_dir):
+    """(outcome, bench results) of one round, from what the run folder and the ledger hold."""
+    results = [r for r in (load(f) for f in sorted(glob.glob(os.path.join(
+        run_dir, "bench", CFG.safe_name(component) + "-*", "result.json")))) if r and r.get("component") == component]
+    done = [r for r in results if r.get("verdict") in ("keep", "drop", "no-gain") and not r.get("bare")]
+    if any(r["verdict"] == "keep" and r["rule"] == "better" for r in done):
+        return "gain", results
+    if any(r["verdict"] == "keep" for r in done):
+        return "updated", results
+    if any(r["rule"] == "better" for r in done):
+        return "no-gain", results
+    run = os.path.basename(os.path.abspath(run_dir))
+    recs = [r for r in (load(os.path.join(DATA, "ledger.json"), {}) or {}).get("recs", [])
+            if r.get("run") == run and r.get("component") == component and r.get("kind") == "knowledge"]
+    if results or recs:
+        return "open", results   # proposals that were declined, wait, or went in untested
+    if os.path.exists(os.path.join(run_dir, "findings", CFG.safe_name(component) + ".json")):
+        return "nothing", results
+    sys.exit("no look-up and no bench for %s in %s" % (component, run_dir))
+
+
+def cmd_round(a):
+    p = profile(a.component)
+    what, results = outcome(a.component, a.run_dir)
+    exams = bench_exams(a.component)
+    run = os.path.basename(os.path.abspath(a.run_dir))
+    before = level(p)[0]
+    p["rounds"] = [r for r in p.get("rounds") or [] if r["run"] != run] + [{
+        "run": run, "at": today().isoformat(), "outcome": what, "yardstick": yardstick(p, exams),
+        "exams": [x["id"] for x in exams], "score": score(exams),
+        "models": sorted({m for r in results for m in r.get("models") or []})}]
+    write(profile_path(a.component), p)
+    now, then = level(p)
+    print("round %s: %s\nlevel: %s%s - %s" % (run, what, now, " (was %s)" % before if now != before else "", then))
+
+
+def cmd_level(a):
+    rows = [profile(a.component)] if a.component else profiles()
+    for p in rows:
+        s, name = score(bench_exams(p["component"])), level(p)
+        print("%-40s %-10s score %-5s %s%s" % (p["component"], name[0], "-" if s is None else "%.2f" % s, name[1],
+                                              " · DUE: " + "; ".join(due(p)) if due(p) else ""))
+    if not rows:
+        print("(none)")
+
+
+def cmd_reopen(a):
+    p = profile(a.component)
+    p["rounds"] = (p.get("rounds") or []) + [{"run": "reopened-" + today().isoformat(), "at": today().isoformat(),
+                                              "outcome": "reopened", "yardstick": "", "models": []}]
+    write(profile_path(a.component), p)
+    print("%s: %s" % (a.component, level(p)[0]))
 
 
 def main():
@@ -340,8 +488,12 @@ def main():
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("candidates").add_argument("--run-dir")
     sub.add_parser("save").add_argument("--file", required=True)
-    for name in ("confirm", "show", "brief", "scanned"):
+    for name in ("confirm", "show", "brief", "scanned", "reopen"):
         sub.add_parser(name).add_argument("component")
+    sub.add_parser("level").add_argument("component", nargs="?")
+    g = sub.add_parser("round")
+    g.add_argument("component")
+    g.add_argument("--run-dir", required=True)
     sub.add_parser("list").set_defaults(due=False)
     sub.add_parser("due").set_defaults(due=True)
     g = sub.add_parser("gate")
@@ -354,7 +506,8 @@ def main():
         return
     {"candidates": cmd_candidates, "save": cmd_save, "confirm": cmd_confirm, "list": cmd_list, "due": cmd_list,
      "show": lambda a: print(json.dumps(profile(a.component), ensure_ascii=False, indent=2)),
-     "brief": cmd_brief, "gate": cmd_gate, "scanned": cmd_scanned}[a.cmd](a)
+     "brief": cmd_brief, "gate": cmd_gate, "scanned": cmd_scanned, "round": cmd_round, "level": cmd_level,
+     "reopen": cmd_reopen}[a.cmd](a)
 
 
 if __name__ == "__main__":

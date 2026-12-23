@@ -104,12 +104,13 @@ def main():
 
     profiles = [p for p in (load(f) for f in glob.glob(os.path.join(DATA, "mastery", "*.json"))) if p.get("component")]
     if profiles:
-        confirmed = [p for p in profiles if p.get("status") == "confirmed"]
-        info(rows, "mastery_profiles", "Components with a confirmed mastery profile", len(confirmed),
-             "%d draft · %d never looked up · %d with an exam set" % (
-                 len(profiles) - len(confirmed), len([p for p in confirmed if not p.get("last_scan")]),
-                 len({p["component"] for p in confirmed} & {x.get("skill") for x in load(
-                     os.path.join(DATA, "exams.json")).get("exams", []) if x.get("mode") == "bench"})))
+        spec = _ilu.spec_from_file_location("tr_mastery", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mastery.py"))
+        mastery = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mastery)
+        levels = [mastery.level(p)[0] for p in profiles]
+        info(rows, "mastery_profiles", "Components with a confirmed mastery profile", len(levels) - levels.count("draft"),
+             " · ".join(["%s %d" % (l, levels.count(l)) for l in ("draft", "described", "examined", "improving", "upkeep")
+                         if l in levels] + ["due %d" % len([p for p in profiles if mastery.due(p)])]))
 
     skills = summary.get("skills", {})
     eps = sum(v.get("episodes", 0) for v in skills.values())

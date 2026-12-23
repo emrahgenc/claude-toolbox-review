@@ -23,6 +23,7 @@ what fits.
   the field, not only for news.
 - `known`: knowledge already in use (name, version, source, date checked). For each, check whether a newer version is
   published or whether it has been withdrawn or refuted.
+- `only`: if present, report just these classes. Then check every `known` entry first and leave new methods out.
 
 ## Where to look, strongest first
 

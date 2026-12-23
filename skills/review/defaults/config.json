@@ -23,11 +23,24 @@
   "mastery": {
     "max_per_round": 2,
     "cadence_days": 90,
+    "stop_after": 2,
+    "upkeep_factor": 2,
+    "ceiling": 0.95,
     "allowed_terms": [],
     "community_hosts": ["medium.com", "dev.to", "substack.com", "linkedin.com", "reddit.com", "x.com", "twitter.com",
                         "news.ycombinator.com", "stackoverflow.com", "quora.com", "hashnode.dev", "youtube.com"],
     "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "researchgate.net"]
   },
-  "exams": { "max_cases": 6, "min_cases": 4, "min_gain": 0.05 },
+  "exams": {
+    "max_cases": 6,
+    "min_cases": 4,
+    "min_gain": 0.05,
+    "keep_words": ["never", "do not", "don't", "must", "only after", "approv", "confirm", "permission", "secret", "password",
+                   "token", "credential", "privacy", "personal data", "customer", "legal", "delete", "production", "irrevers",
+                   "asla", "onay", "sakın", "gizli", "parola", "şifre", "kişisel veri", "müşteri", "silme",
+                   "niemals", "nie ", "nicht ohne", "freigabe", "bestätig", "geheim", "passwort", "lösch",
+                   "nunca", "jamás", "aprob", "confirmar", "secreto", "contraseña", "borrar",
+                   "jamais", "approuv", "mot de passe", "supprimer"]
+  },
   "commit_prefix": ""
 }

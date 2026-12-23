@@ -43,6 +43,15 @@ not change files.
 6. **One in, one out.** For every addition name what can go: the text it replaces, a rule the current model follows
    anyway, a duplicate.
 
+**When the brief says `slimming`,** turn the question round: which passages can go without the result getting worse on the
+model that runs the component today? There are no findings then. Name at most 10 passages, exact text and place, the
+surest first, each with its reason: the model does this anyway · said twice · works around a weakness of an older model
+(repeated warnings, fixed thinking steps, scaffolding for the output) · explains what the model knows · never needed in
+the episodes. If the brief holds the result of a test without the text, leave what those exams needed. **Never name:**
+safety, approval, privacy and legal rules, `local_rules`, team conventions, and formats that people or programs rely on.
+Exams rarely show that such a line is missing. Use the output format below with class `slimming`; "Goes out" holds the
+passage.
+
 Classes in the findings: `required` → propose the update; `opportunity` and `retire` → propose only with a check that
 could show it did not help; `watch` → never a recommendation.
 
@@ -65,7 +74,7 @@ could show it did not help; `watch` → never a recommendation.
 | <from the profile> | met | partly | gap | unclear | <…> |
 
 ### <short title>
-- **Serves**: <criterion> · **Class**: required | opportunity | retire | gap
+- **Serves**: <criterion> · **Class**: required | opportunity | retire | gap | slimming
 - **Source**: <URL, tier, edition> | profile criterion
 - **Change**: <file and section; the lines to add or replace>
 - **Goes out**: <text to remove, or "nothing" and why>
@@ -73,7 +82,7 @@ could show it did not help; `watch` → never a recommendation.
 - **Impact**: high | medium | low — <why> · **Effort**: XS | S | M | L · **Door**: reversible | one-way
 - **Complexity**: + | - | 0 · **Confidence**: high | medium | low
 
-(at most 5 recommendations)
+(at most 5 recommendations; 10 passages when slimming)
 
 **Needs your choice**: <findings against a local rule, or "none">
 **Does not fit**: <finding — reason, or "none">

@@ -79,7 +79,8 @@ A self-contained exam (`"mode": "bench"`) runs on the **exam bench**: the curren
 exams, and the draft replaces the installed component only if it wins. `bench.py` freezes both versions, hands out the
 tasks, reads the answers from the agents' own logs, runs the exact checks, and counts. Three agents do the rest, none
 can write: `exam-writer` (never told what change is planned), `exam-taker` (plays one version on one exam), `exam-judge`
-(marks both answers without knowing which is which). See [skill mastery](skill-mastery.md#the-exam-bench).
+(marks both answers without knowing which is which). The same bench shows whether a component's text still adds anything
+for the model that runs it. `mastery.py level` turns profile, exams and past rounds into a level and a stopping rule. See [skill mastery](skill-mastery.md#the-exam-bench).
 
 ## Decision rights
 

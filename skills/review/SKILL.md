@@ -41,7 +41,7 @@ Never edit the charter; write charter changes into the report as "charter questi
 | `--scheduled` | Unattended: steps 1-4, then a notification; asks nothing, applies nothing |
 | `mastery [component]` | Make a component the user picks better at its job, with outside knowledge: read `${CLAUDE_SKILL_DIR}/references/mastery.md` and follow it |
 | `decide [run]` | Steps 5-7 on the latest (or given) run's report |
-| `status` | `ledger.py show` + `ledger.py check <latest run>` + the latest scorecard; no collection |
+| `status` | `ledger.py show` + `ledger.py check <latest run>` + `mastery.py level` + the latest scorecard; no collection |
 | `--monthly` / `--quarterly` | Force the round type |
 | `--scout` | Run the external scan regardless of its schedule |
 | `--since 30d` / `--since YYYY-MM-DD` | Collection window |
@@ -234,8 +234,9 @@ of a change could be applied (a step only the user can do in an app), write it t
 
 ## Step 7 — Close the round
 
-`collect_episodes.py --mark-reviewed <run>`. Short closing in chat: applied (with commits), deferred and rejected,
-scorecard changes, the report path.
+`collect_episodes.py --mark-reviewed <run>`. For each component with a mastery profile that was looked up or tested in
+this round: `mastery.py round <component> --run-dir <run folder>`. Short closing in chat: applied (with commits), deferred
+and rejected, scorecard changes, the report path.
 
 ## Rules
 

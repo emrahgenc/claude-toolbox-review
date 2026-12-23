@@ -10,6 +10,12 @@
   first, then two judges who see the answers unlabelled and in opposite order; the draft is kept only when it scores
   higher (or is not worse, when that is its promise). Every third exam is held back. New agents `exam-writer`,
   `exam-taker`, `exam-judge`; `exams.py add` accepts self-contained exams (`"mode": "bench"`).
+- Levels and a stopping rule (`mastery.py level`, `round`, `reopen`): draft, described, examined, improving, upkeep, worked
+  out from profile, exams and past rounds. Two rounds without a gain mean upkeep; a new criterion or exam ends it; exams
+  that are too easy do not earn it.
+- Slimming: `bench.py start --bare` lets a component compete against itself without its text (earns its place, adds
+  nothing, in the way, mixed). `mastery.py due` says when a component runs on a model it was never measured on. Safety,
+  approval and privacy lines that a draft loses are listed and need your word.
 - `tests/test_community.py` keeps home paths, private mail addresses and names from a contributor's own toolbox out of
   the repository; the rule is in CLAUDE.md.
 - Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a

@@ -382,6 +382,136 @@ class MasteryTest(Base):
         run("scorecard.py", [self.run_dir], self.env)
         rows = {r["key"]: r for r in self.json("scorecard.json")["rows"]}
         self.assertEqual(rows["mastery_profiles"]["value"], 1)
+        self.assertEqual(rows["mastery_profiles"]["note"], "described 1 · due 1")
+
+    # --- levels and the stopping rule
+
+    def data(self, name, value):
+        fakehome.write(os.path.join(self.paths["data"], name), json.dumps(value))
+
+    def round(self, n, verdict=None, rule="better", models=("claude-demo-1",), findings=True, **kw):
+        """Close round number n whose folder holds a look-up and, if given, one bench result."""
+        d = os.path.join(self.paths["data"], "runs", "19990101-%06d" % n)
+        if findings:
+            fakehome.write(os.path.join(d, "findings", "kit__helper.json"), "{}")
+        if verdict:
+            fakehome.write(os.path.join(d, "bench", "kit__helper-1", "result.json"), json.dumps(dict(
+                {"component": "kit:helper", "verdict": verdict, "rule": rule, "models": list(models)}, **kw)))
+        return self.mastery("round", "kit:helper", "--run-dir", d).stdout
+
+    def exams(self, count, score=0.5, start=1):
+        return [{"id": "X%02d" % n, "skill": "kit:helper", "mode": "bench", "title": "t",
+                 "runs": [{"result": "partial", "score": score, "commit": "x"}]} for n in range(start, start + count)]
+
+    def ready(self, **kw):
+        self.save()
+        self.mastery("confirm", "kit:helper")
+        self.data("exams.json", {"exams": self.exams(6, **kw)})
+
+    def tearDown(self):
+        for f in ("exams.json", "ledger.json"):
+            if os.path.exists(os.path.join(self.paths["data"], f)):
+                os.remove(os.path.join(self.paths["data"], f))
+        for d in glob.glob(os.path.join(self.paths["data"], "runs", "19990101-*")):
+            shutil.rmtree(d)
+
+    def level(self):
+        return self.mastery("level", "kit:helper").stdout.split()[1]
+
+    def test_levels_follow_the_evidence(self):
+        self.save()
+        self.assertEqual(self.level(), "draft")
+        self.mastery("confirm", "kit:helper")
+        self.assertEqual(self.level(), "described")
+        self.data("exams.json", {"exams": self.exams(6)})
+        self.assertEqual(self.level(), "examined")
+        self.assertIn("gain", self.round(1, "keep"))
+        self.assertEqual(self.level(), "improving")
+
+    def test_two_rounds_without_a_gain_mean_upkeep(self):
+        self.ready()
+        self.round(1, "keep")
+        self.round(2, "no-gain")
+        self.assertEqual(self.level(), "improving")
+        self.round(2, "no-gain")   # closing the same round twice counts once
+        self.assertEqual(self.level(), "improving")
+        self.assertIn("nothing", self.round(3))
+        self.assertEqual(self.level(), "upkeep")
+        self.assertEqual(json.loads(self.mastery("brief", "kit:helper").stdout)["only"], ["required", "retire"])
+        f = os.path.join(self.tmp, "found.json")
+        fakehome.write(f, json.dumps([
+            {"title": c, "class": c, "sources": [{"url": "https://owasp.org/x", "tier": "standard"}]}
+            for c in ("required", "opportunity", "retire")]))
+        self.mastery("gate", "kit:helper", "--file", f, "--run-dir", self.run_dir)
+        self.assertEqual({x["title"]: x["class"] for x in self.json("findings/kit__helper.json")["findings"]},
+                         {"required": "required", "opportunity": "watch", "retire": "retire"})
+        self.assertIn("next in 60 days", self.mastery("scanned", "kit:helper").stdout)
+
+    def test_what_does_not_count_toward_stopping(self):
+        self.ready()
+        self.round(1, "keep")
+        self.round(2, "no-gain")
+        self.assertIn("updated", self.round(3, "keep", rule="not-worse"))
+        self.data("ledger.json", {"recs": [{"id": "T1", "run": "19990101-000004", "component": "kit:helper",
+                                            "kind": "knowledge", "status": "rejected"}]})
+        self.assertIn("open", self.round(4))   # the user said no: that is not a round without a gain
+        self.assertIn("open", self.round(5, "earns-its-place", rule="not-worse", bare=True))
+        self.assertEqual(self.level(), "improving")
+        self.round(6, "drop")
+        self.assertEqual(self.level(), "upkeep")
+
+    def test_a_new_yardstick_or_the_user_ends_upkeep(self):
+        self.ready()
+        self.round(1, "no-gain")
+        self.round(2, "no-gain")
+        self.assertEqual(self.level(), "upkeep")
+        self.data("exams.json", {"exams": self.exams(7)})
+        self.assertEqual(self.level(), "improving")
+        self.data("exams.json", {"exams": self.exams(6)})
+        self.assertEqual(self.level(), "upkeep")
+        self.mastery("reopen", "kit:helper")
+        self.assertEqual(self.level(), "improving")
+        self.round(3, "no-gain")
+        self.round(4, "no-gain")
+        self.assertEqual(self.level(), "upkeep")
+        self.save(job="A different job.")   # keeps the rounds, changes the yardstick
+        self.mastery("confirm", "kit:helper")
+        self.assertEqual(self.level(), "improving")
+
+    def test_exams_that_are_too_easy_do_not_prove_mastery(self):
+        self.ready(score=1.0)
+        self.round(1, "no-gain")
+        self.round(2, "no-gain")
+        out = self.mastery("level", "kit:helper").stdout
+        self.assertIn("improving", out)
+        self.assertIn("harder", out)
+        self.data("exams.json", {"exams": self.exams(6, score=1.0) + self.exams(3, score=1.0, start=7)})
+        self.round(3, "no-gain")
+        self.round(4, "no-gain")
+        self.assertEqual(self.level(), "upkeep")   # the harder ones are passed too
+
+    def test_a_round_needs_something_that_happened(self):
+        self.ready()
+        d = os.path.join(self.paths["data"], "runs", "19990101-000009")
+        os.makedirs(d)
+        self.assertNotEqual(self.mastery("round", "kit:helper", "--run-dir", d, check=False).returncode, 0)
+
+    def test_new_model_is_noticed_once_per_model(self):
+        self.ready()
+        self.mastery("scanned", "kit:helper")
+        ran_on = lambda model: fakehome.write(os.path.join(self.run_dir, "episodes", "kit__helper.json"), json.dumps(
+            [{"start": "2026-01-01T00:00:00Z", "models": {"claude-old-1": 9}},
+             {"start": "2026-02-01T00:00:00Z", "models": {model: 5, "<synthetic>": 7}}]))
+        ran_on("claude-demo-2[1m]")
+        self.assertIn("(none)", self.mastery("due").stdout)   # never measured: nothing to compare with
+        self.round(1, "keep", models=("claude-demo-1-20260101",))
+        self.assertIn("new model claude-demo-2 (measured on claude-demo-1)", self.mastery("due").stdout)
+        ran_on("claude-demo-1")
+        self.assertIn("(none)", self.mastery("due").stdout)
+        self.round(2, "keep", rule="not-worse", models=("claude-demo-2",))
+        ran_on("claude-demo-2")
+        self.assertIn("(none)", self.mastery("due").stdout)
+        os.remove(os.path.join(self.run_dir, "episodes", "kit__helper.json"))
 
     def test_tool_boundaries(self):
         """The agent that searches the web reads no files; the one that reads files has no web."""
@@ -441,6 +571,7 @@ class BenchTest(Base):
                                                      "message": dict(role=kind, content=content, **m)})
         usage = {"input_tokens": 100, "output_tokens": 10}
         lines = [rec("user", prompt)]
+        model = "claude-demo-1-20260101"
         for i, p in enumerate(reads):
             lines.append(rec("assistant", [{"type": "tool_use", "id": "r%d" % i, "name": "Read",
                                             "input": {"file_path": p}}], id="m%d" % i, usage=usage))
@@ -448,7 +579,7 @@ class BenchTest(Base):
         if finished:
             lines.append(rec("assistant", [{"type": "tool_use", "id": "h", "name": "SubagentHandback",
                                             "input": {"message": final}}] if handback else
-                             [{"type": "text", "text": final}], id="last", usage=usage))
+                             [{"type": "text", "text": final}], id="last", usage=usage, model=model))
         fakehome.write(os.path.join(self.logs, "s1", "subagents", "agent-%s.jsonl" % token), "\n".join(lines) + "\n")
 
     def play(self, bench, answer, **kw):
@@ -508,7 +639,7 @@ class BenchTest(Base):
         first = {}
         r, out = self.finish(bench, lambda side, x, rep: self.GOOD if side == "new" else self.POOR, handback=True)
         self.assertEqual((r["verdict"], r["old"], r["new"], r["better"]), ("keep", 0.0, 1.0, 6))
-        self.assertEqual(r["changed"], ["SKILL.md"])
+        self.assertEqual((r["changed"], r["models"]), (["SKILL.md"], ["claude-demo-1-20260101"]))
         for j in self.key(bench)["judges"]:
             for s in j["sheets"]:
                 first.setdefault(s["exam"], set()).add(s["first"])
@@ -629,6 +760,59 @@ class BenchTest(Base):
                        "---\nname: solo\ndescription: A personal agent.\ntools: Read\nmodel: haiku\n---\n\nSolo.\n")
         tasks = self.bench("tasks", out.split("bench: ")[1].split("\n")[0]).stdout
         self.assertEqual((tasks.count("model haiku"), tasks.count("model inherit")), (4, 4))
+
+    def bare(self):
+        out = self.bench("start", "demo-skill", "--run-dir", self.run_dir, "--bare").stdout
+        folder = out.split("bench: ")[1].split("\n")[0]
+        self.bench("tasks", folder)
+        return folder
+
+    def test_does_the_text_still_earn_its_place(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        for old, new, want in ((self.GOOD, self.POOR, "earns-its-place"), (self.GOOD, self.GOOD, "adds-nothing"),
+                               (self.POOR, self.GOOD, "in-the-way")):
+            folder = self.bare()
+            r, _ = self.finish(folder, lambda side, x, rep: old if side == "old" else new)
+            self.assertEqual((r["verdict"], r["bare"]), (want, True))
+            with open(self.exams_file, encoding="utf-8") as fh:   # what is remembered is the installed version
+                self.assertEqual(json.load(fh)["exams"][0]["runs"][-1]["score"], 1.0 if old == self.GOOD else 0.0)
+        with open(os.path.join(folder, "versions", self.key(folder)["labels"]["new"], "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("name: demo-skill", text)
+        self.assertNotIn("Do the thing", text)
+
+    def test_a_text_can_be_vital_and_in_the_way_at_once(self):
+        self.add([self.exam(1, must=True)] + [self.exam(n) for n in range(2, 7)])
+        r, _ = self.finish(self.bare(), lambda side, x, rep: self.GOOD if (side == "new") != (x == "X01") else self.POOR)
+        self.assertEqual(r["verdict"], "mixed")
+
+    def test_lost_safety_lines_are_named(self):
+        self.add([self.exam(n) for n in range(1, 5)])
+        path = os.path.join(self.live, "SKILL.md")
+        with open(path, encoding="utf-8") as fh:
+            before = fh.read()
+        try:
+            fakehome.write(path, fakehome.skill_md("demo-skill", "x", "1. Think step by step.\n2. Never push without "
+                                                   "approval.\n3. Müşteri adını asla yazma.\n4. Always confirm first.\n"))
+            out = self.bench("start", "demo-skill", "--run-dir", self.run_dir, "--rule", "not-worse").stdout
+            fakehome.write(os.path.join(out.split("draft to change: ")[1].split("\n")[0], "SKILL.md"),
+                           fakehome.skill_md("demo-skill", "x", "1. Always confirm first.\n"))
+            tasks = self.bench("tasks", out.split("bench: ")[1].split("\n")[0]).stdout
+        finally:
+            fakehome.write(path, before)
+        caution = tasks.split("CAUTION")[1].split("start these agents")[0]
+        self.assertIn("Never push", caution)
+        self.assertIn("Müşteri", caution)
+        self.assertNotIn("step by step", caution)
+        self.assertNotIn("confirm first", caution)   # still there, only renumbered
+
+    def test_exams_that_tell_versions_apart_are_picked_first(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        self.finish(self.start(), lambda side, x, rep: self.GOOD if side == "new" else self.POOR)
+        self.add([self.exam(n) for n in range(7, 10)])
+        folder = self.start()
+        self.assertEqual(set(self.key(folder)["exams"]) & {"X07", "X08", "X09"}, {"X07", "X08", "X09"})
+        self.assertEqual(len(self.key(folder)["exams"]), 6)
 
     def test_exact_checks(self):
         spec = importlib.util.spec_from_file_location("tr_bench_t", os.path.join(fakehome.SCRIPTS, "bench.py"))

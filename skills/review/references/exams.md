@@ -33,7 +33,7 @@ One bench per component, with all approved content changes for it in one draft.
    anything: the script finds each answer in the agent's log by the task id. **Do not relay, summarise or judge answers.**
 5. `bench.py pairs <bench>` runs the exact checks and prints two judges. Start both `toolbox-review:exam-judge` in one
    message, again with exactly that text.
-6. `bench.py verdict <bench>`:
+6. `bench.py verdict <bench>` (after `start --bare` the answers are others, see mastery.md, Slimming):
 
 | Verdict | What you do |
 |---|---|

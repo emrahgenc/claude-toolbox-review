@@ -9,6 +9,10 @@ logs, so nobody retells an answer on the way to its mark.
                          save what the exam-writer replied to <run>/exams-<component>.json, for `exams.py add`
   bench.py start COMPONENT --run-dir DIR [--rule better|not-worse] [--rec ID]
                          freeze the current version and make a draft copy to change; prints both folders
+  bench.py start COMPONENT --run-dir DIR --bare
+                         no draft: the opponent is an empty component ("do what the request asks"). Shows whether the
+                         text still adds anything for the model that runs it: earns-its-place | adds-nothing |
+                         in-the-way (the answers are better without it) | mixed (better, but a guard exam is lost)
   bench.py tasks BENCH   the draft is ready: write one task per exam and version, print the agents to start
   bench.py pairs BENCH   the answers are in: run the exact checks, write the judges' sheets, print the judges to start
   bench.py verdict BENCH the marks are in: keep | drop | no-gain | again | too-few, with the numbers behind it
@@ -125,6 +129,25 @@ def version_dir(b, side):
     return os.path.join(b["dir"], "versions", b["labels"][side])
 
 
+def text_of(b, side):
+    out = []
+    for f in sorted(files_of(version_dir(b, side))):
+        if f.endswith(".md"):
+            with open(os.path.join(version_dir(b, side), f), encoding="utf-8", errors="replace") as fh:
+                out.append(fh.read())
+    return "\n".join(out)
+
+
+def lost_rules(b):
+    """Lines the draft no longer has that read like a safety, approval or privacy rule. Exams rarely show that such a rule
+    is missing, so a person has to look at them."""
+    squash = lambda s: re.sub(r"^(?:[-*>#]+|\d+[.)])\s+", "", " ".join(s.split())).lower()   # a new number is no change
+    kept = "\n".join(squash(l) for l in text_of(b, "new").split("\n"))
+    words = [w.lower() for w in settings().get("keep_words", [])]
+    return [l.strip() for l in text_of(b, "old").split("\n")
+            if l.strip() and squash(l) not in kept and any(w in l.lower() for w in words)]
+
+
 def changed_files(b):
     old, new = files_of(version_dir(b, "old")), files_of(version_dir(b, "new"))
     return sorted(f for f in set(old) | set(new) if old.get(f) != new.get(f))
@@ -140,7 +163,7 @@ def texts(content):
 
 def read_log(path):
     """What one agent was asked, what it used, and its final message (None while it is still working)."""
-    asked, uses, cost, seen = [], [], 0.0, set()
+    asked, uses, cost, seen, models = [], [], 0.0, set(), {}
     last_id, last_text, last_has_tool, handback = None, [], False, None
     try:
         fh = open(path, encoding="utf-8", errors="replace")
@@ -160,6 +183,8 @@ def read_log(path):
             if msg.get("id") != last_id or last_id is None:
                 last_id, last_text, last_has_tool = msg.get("id"), [], False
             last_text += texts(msg.get("content"))
+            if str(msg.get("model", "")).startswith("claude-"):
+                models[msg["model"]] = models.get(msg["model"], 0) + 1
             for x in msg.get("content") or []:
                 if isinstance(x, dict) and x.get("type") == "tool_use":
                     last_has_tool = True
@@ -173,7 +198,8 @@ def read_log(path):
                 cost += (u.get("input_tokens") or 0) + 1.25 * (u.get("cache_creation_input_tokens") or 0) \
                     + 0.1 * (u.get("cache_read_input_tokens") or 0) + 5 * (u.get("output_tokens") or 0)
     final = handback if handback is not None else (None if last_has_tool else "\n".join(last_text).strip() or None)
-    return {"asked": "\n".join(asked), "uses": uses, "final": final, "cost": int(cost)}
+    return {"asked": "\n".join(asked), "uses": uses, "final": final, "cost": int(cost),
+            "model": max(sorted(models), key=lambda m: models[m]) if models else None}
 
 
 def logs_since(iso):
@@ -239,13 +265,18 @@ def bench_exams(component):
 
 
 def pick(exams, limit):
-    """At most `limit` exams, guards first, with the held-back share kept."""
-    order = sorted(exams, key=lambda x: (not x.get("must"), x["id"]))
+    """At most `limit` exams with the held-back share kept: guards first, then those the installed version has not
+    passed yet, because one that every version passes cannot tell two versions apart."""
+    passed = lambda x: bool(x.get("runs")) and x["runs"][-1]["result"] == "pass"
+    order = sorted(exams, key=lambda x: (not x.get("must"), passed(x), x["id"]))
     held = [x for x in order if x.get("split") == "held_back"][:max(1, limit // 3)]
     return [x for x in order if x.get("split") != "held_back"][:limit - len(held)] + held
 
 
-def make(component, run_dir, rule, rec, attempt=1, draft=None):
+BARE = "\n---\n\nDo what the request asks, as well as you can.\n"
+
+
+def make(component, run_dir, rule, rec, attempt=1, draft=None, bare=False):
     kind, main_file = locate(component)
     live = os.path.realpath(os.path.dirname(main_file) if kind == "skill" else main_file)
     exams = pick(bench_exams(component), settings()["max_cases"])
@@ -261,6 +292,13 @@ def make(component, run_dir, rule, rec, attempt=1, draft=None):
          "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
          "labels": {"old": new_id("v"), "new": new_id("v")}, "reps": 0, "tasks": [], "judges": []}
     copy_version(live, version_dir(b, "old"))
+    if bare:
+        b.update(bare=True, rule="not-worse")
+        with open(main_file, encoding="utf-8", errors="replace") as fh:
+            write(os.path.join(version_dir(b, "new"), b["main"]), fh.read().split("\n---", 1)[0] + BARE)
+        save_bench(b)
+        print("bench: %s\nopponent: the component without its text\nexams: %d" % (b["dir"], len(exams)))
+        return
     copy_version(draft or live, version_dir(b, "new"))
     save_bench(b)
     print("bench: %s\ncurrent version (leave it): %s\ndraft to change: %s\nexams: %d" % (
@@ -289,7 +327,7 @@ def cmd_exams(a):
 
 
 def cmd_start(a):
-    make(a.component, a.run_dir, a.rule, a.rec)
+    make(a.component, a.run_dir, a.rule, a.rec, bare=a.bare)
 
 
 def cmd_revise(a):
@@ -352,7 +390,15 @@ def cmd_tasks(a):
     changed = changed_files(b)
     if not changed:
         sys.exit("the draft is still identical to the current version")
-    print("changed in the draft: %s" % ", ".join(changed))
+    if not b.get("bare"):
+        print("changed in the draft: %s · text %d -> %d words" % (
+            ", ".join(changed), len(text_of(b, "old").split()), len(text_of(b, "new").split())))
+        lost = lost_rules(b)
+        if lost:
+            print("CAUTION: these lines are gone or reworded and read like safety, approval or privacy rules. Exams will "
+                  "not miss them: put them back unless the user says that each may go.")
+            for l in lost:
+                print("  - %s" % l[:200])
     write_tasks(b)
 
 
@@ -432,7 +478,7 @@ def cmd_pairs(a):
         if not log:
             waiting.append(t["id"])
             continue
-        t.update(cost=log["cost"], void=foul(log, b["dir"], [
+        t.update(cost=log["cost"], ran_on=log["model"], void=foul(log, b["dir"], [
             os.path.join(b["dir"], "tasks", t["id"] + ".md"), version_dir(b, t["side"]),
             os.path.join(b["dir"], "cases", t["exam"])], b["live"]))
         if not t["void"]:
@@ -540,6 +586,17 @@ def decide(cases, rule, reps, cfg):
     return "no-gain", "the draft does not score higher"
 
 
+def decide_bare(cases, verdict, reps, cfg):
+    """The same question for `--bare`, where the "draft" is the component without its text."""
+    better = decide([dict(c, must=False) for c in cases], "better", reps, cfg)[0] == "keep"
+    if verdict == "keep":
+        return ("in-the-way", "without its text the answers are better") if better else \
+            ("adds-nothing", "without its text the answers are not worse")
+    if better:
+        return "mixed", "without its text the answers are better on average, but something it must do is lost"
+    return "earns-its-place", "without its text the answers are worse"
+
+
 def cmd_verdict(a):
     b = open_bench(a.bench)
     exams = {x["id"]: x for x in bench_exams(b["component"])}
@@ -555,10 +612,13 @@ def cmd_verdict(a):
         if not j["marks"]:
             sys.exit("the reply of judge %s cannot be used (%s): start it again" % (j["id"], why or "marks are missing"))
     save_bench(b)
+    before = load(os.path.join(b["dir"], "result.json"), {}) or {}
     pts = points(b, exams)
     cases = [{"exam": x, "split": exams[x].get("split", "practice"), "must": bool(exams[x].get("must")), **pts[x]}
              for x in b["exams"] if x in pts]
     verdict, reason = decide(cases, b["rule"], b["reps"], settings())
+    if b.get("bare") and verdict in ("keep", "drop"):
+        verdict, reason = decide_bare(cases, verdict, b["reps"], settings())
     diffs = [mean(c["new"]) - mean(c["old"]) for c in cases]
     ran = {s: [t for t in b["tasks"] if t["side"] == s and t.get("answer")] for s in ("old", "new")}
     ratio = lambda f: round(mean(map(f, ran["new"])) / (mean(map(f, ran["old"])) or 1), 2) if all(ran.values()) else None
@@ -569,25 +629,28 @@ def cmd_verdict(a):
               "better": len([d for d in diffs if d > 0]), "worse": len([d for d in diffs if d < 0]),
               "same": len([d for d in diffs if d == 0]), "not_compared": len(b["exams"]) - len(cases),
               "length_ratio": ratio(lambda t: len(t["answer"].split())), "cost_ratio": ratio(lambda t: t["cost"]),
+              "bare": bool(b.get("bare")), "models": sorted({t["ran_on"] for t in b["tasks"] if t.get("ran_on")}),
+              "words": [len(text_of(b, s).split()) for s in ("old", "new")],
               "changed": changed_files(b), "live_changed": digest(files_of(b["live"])) != b["live_digest"], "cases": cases}
     write(os.path.join(b["dir"], "result.json"), result)
-    if verdict in ("keep", "drop", "no-gain"):
-        record(b, cases)
+    if verdict not in ("again", "too-few") and before.get("verdict") != verdict:
+        record(b, cases, verdict)
     show(b, result, exams)
 
 
-def record(b, cases):
+def record(b, cases, verdict):
+    """Every exam remembers how the version that stays installed did on it."""
+    side = "new" if verdict == "keep" else "old"
     held = EXAMS.lock()  # noqa: F841 - released when the process exits
     db = EXAMS.load()
-    version = "bench:" + digest(files_of(version_dir(b, "new")))
+    version = "bench:" + digest(files_of(version_dir(b, side)))
     for c in cases:
-        x, score = EXAMS.find(db, c["exam"]), mean(c["new"])
-        if any(r["commit"] == version for r in x.get("runs", [])):
-            continue
+        x, score = EXAMS.find(db, c["exam"]), mean(c[side])
         x.setdefault("runs", []).append({
             "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "commit": version,
-            "result": "pass" if score == 1 else "fail" if score == 0 else "partial",
-            "note": "current %.2f, draft %.2f" % (mean(c["old"]), score)})
+            "result": "pass" if score == 1 else "fail" if score == 0 else "partial", "score": round(score, 3),
+            "note": "%s: before %.2f, %s %.2f" % (verdict, mean(c["old"]), "bare" if b.get("bare") else "draft",
+                                                  mean(c["new"]))})
     EXAMS.save(db)
 
 
@@ -595,6 +658,7 @@ def show(b, r, exams):
     print("verdict: %s - %s" % (r["verdict"], r["reason"]))
     print("score %.2f -> %.2f · better on %d, worse on %d, same on %d · held back %+.2f · repetitions %d · attempt %d" % (
         r["old"], r["new"], r["better"], r["worse"], r["same"], r["held_back_gain"], r["reps"], r["attempt"]))
+    print("text %d -> %d words · ran on %s" % (r["words"][0], r["words"][1], ", ".join(r["models"]) or "unknown model"))
     if r["cost_ratio"]:
         print("answers %.2fx as long, runs %.2fx as expensive" % (r["length_ratio"], r["cost_ratio"]))
     if r["not_compared"]:
@@ -608,7 +672,8 @@ def show(b, r, exams):
         for name, o, n in zip(names, c["old"], c["new"]):
             if n < 1 or o != n:
                 print("     %.2f -> %.2f  %s" % (o, n, name))
-    print("files the draft changes: %s" % ", ".join(r["changed"]))
+    if not r["bare"]:
+        print("files the draft changes: %s" % ", ".join(r["changed"]))
     if r["live_changed"]:
         print("CAUTION: the installed component changed since this bench began; compare before copying the draft over it")
     if r["verdict"] == "again":
@@ -626,6 +691,7 @@ def main():
     p.add_argument("--run-dir", required=True)
     p.add_argument("--rule", choices=("better", "not-worse"), default="better")
     p.add_argument("--rec", default="")
+    p.add_argument("--bare", action="store_true")
     for name in ("tasks", "pairs", "verdict", "again", "revise"):
         p = sub.add_parser(name)
         p.add_argument("bench")
