@@ -181,7 +181,7 @@ def cmd_annotate(a):
     print("annotated %d rec(s)" % len(data))
 
 
-GROUP_ORDER = ["security", "lighter", "skill", "tidy", "measure"]
+GROUP_ORDER = ["security", "lighter", "skill", "knowledge", "tidy", "measure"]
 IMPACT_ORDER = {"high": 0, "medium-high": 1, "medium": 2, "low": 3}
 # Ledgers written before 0.1 used Turkish codes; read them as the canonical ones.
 LEGACY = {"güvenlik": "security", "hafiflet": "lighter", "düzen": "tidy", "ölçüm": "measure",

@@ -21,6 +21,10 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `prod_guard_words` | `["kubectl", "prod"]` | Words that identify a guard (hook command or deny rule) for those commands |
 | `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes}` |
 | `evidence_folders` | `[]` | Folders of raw evidence (incident logs, exports) whose subfolders should not outlive their use: `{path, max_age_days}` (default 14); older subfolders are flagged for deletion |
+| `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round |
+| `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |
+| `mastery.allowed_terms` | `[]` | General words the leak check mistakes for a name from your machine (a project folder called `payments`) |
+| `mastery.community_hosts`, `mastery.preprint_hosts` | (built-in lists) | Sites whose findings count as community posts or preprints, whatever the agent says. A list replaces the default list |
 | `commit_prefix` | `""` | Prefix for commits the review makes when applying a change (e.g. a ticket id your hooks require) |
 | `approval_words` | (built-in English + Turkish list) | Extra words that count as "approved" when you answer a proposal |
 | `fix_words` | (fix, revert, lint, typo …) | Extra commit-subject words that mark a commit as a fix |
@@ -74,6 +78,7 @@ never edits it.
   ledger.json            every recommendation, its status history, baseline and target measure
   exams.json             replayable cases that guard skill changes
   state.json             what period was last reviewed
+  mastery/<component>.json   the profiles you confirmed: job, what good looks like, search terms, knowledge
   runs/<yyyymmdd-hhmmss>/
     summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json
     episodes/<skill>.json   short summaries of each run of a skill (deleted after retention_days)

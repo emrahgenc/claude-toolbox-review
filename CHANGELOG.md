@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mastery (`/toolbox-review:review mastery [component]`, charter D15): for components you pick, a profile of the job and
+  of what a good result looks like; `domain-scout` looks up the standards, research and practice of the field;
+  `mastery.py gate` ranks each finding by its sources; `content-analyst` proposes small changes that fit. Only general
+  search terms you confirmed leave the machine. New menu group "up-to-date knowledge". See docs/skill-mastery.md.
+- `tests/test_community.py` keeps home paths, private mail addresses and names from a contributor's own toolbox out of
+  the repository; the rule is in CLAUDE.md.
 - Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a
   registry of current versions (`defaults/standards.json`, overridable in the data folder): an older version, an OWASP
   Top 10 code used with its 2021 category (A03 was injection; in 2025 it is software supply chain failures), or a bare

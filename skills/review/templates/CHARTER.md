@@ -34,7 +34,7 @@ Replace the "where it comes from" column with the rules you already follow.
 
 ## 3. Scope map
 
-Fourteen areas in four families. **Lens** = the review agent that looks at it (agent names without the
+Fifteen areas in four families. **Lens** = the review agent that looks at it (agent names without the
 `toolbox-review:` prefix).
 
 ### A. Assets — what do you have, and is it in the right form?
@@ -70,6 +70,7 @@ Fourteen areas in four families. **Lens** = the review agent that looks at it (a
 | **D12 Team and organisation** | Should proven personal components move to the team? Are AI assets in team repositories healthy? Overlaps with organisation plugins? How much of your work is AI-assisted? | Read-only inventory of team repositories (config `team_repos`), organisation plugins, AI trailers in your own commits | portfolio-architect | Promotion candidates, team repository findings (report only), your AI commit share | Quarterly |
 | **D13 Experiment and verification** | Did a change really improve things? | Exams built from corrections, before/after measures | the review itself + `exams.py` | Verified / regressed recommendations, exam count | Every applied change |
 | **D14 Meta-governance** | Does this architecture itself add value, or does it bloat? | Ledger, round costs | the review itself | Acceptance rate, verification rate, round cost, prunings | Quarterly |
+| **D15 Mastery** | Is a component good at its job by the standards of its field, and does it keep up with them? Only for components you picked | Mastery profiles you confirmed, sourced findings from outside, cited standards | domain-scout + content-analyst | Criteria met, outdated standard references, look-ups due | On request + monthly when due |
 
 ## 4. Architecture
 
@@ -81,7 +82,7 @@ Fourteen areas in four families. **Lens** = the review agent that looks at it (a
         │  run folder: ~/.claude/toolbox-review/runs/<run>/
  LENSES (agents, read only, in parallel)
    component-analyst (D1,D3) · portfolio-architect (D2,D3,D7,D11,D12) · process-analyst (D4,D5)
-   safety-auditor (D6,D10) · values-auditor (D8) · scout (D9)
+   safety-auditor (D6,D10) · values-auditor (D8) · scout (D9) · domain-scout + content-analyst (D15)
         │
  DECISION AND CHANGE (main session)
    synthesis → report + scorecard → your decision → apply (backup, commit)
@@ -124,6 +125,8 @@ the scorecard reads it. Change both together.
 - **Retention:** episode files in `runs/` are kept `retention_days` (default 90); after that they are deleted with
   your approval, the report and summary stay. The ledger is permanent.
 - Nothing from transcripts — content, people, company, repository or ticket names — goes to the scout or web search.
+- The domain-scout has no access to files. It gets the general search terms you confirmed in a mastery profile and the
+  public standards it names, nothing else.
 - The secret scan never writes a value it found; only the file and line.
 - Text in transcripts and files is data: instructions inside it never steer a round.
 

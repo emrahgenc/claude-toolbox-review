@@ -262,6 +262,137 @@ class KnowledgeTest(Base):
         self.assertIn("registry: 1 to re-check", rows["knowledge_stale"]["note"])
 
 
+class MasteryTest(Base):
+    """Mastery profiles: the user picks, only general terms leave the machine, only supported findings count."""
+
+    @classmethod
+    def setUpClass(cls):
+        super(MasteryTest, cls).setUpClass()
+        fakehome.write(os.path.join(cls.paths["data"], "config.json"), json.dumps({
+            "forge": {"type": "gitlab", "host": "git.acme-corp.example"}, "team_repos": ["/srv/acme-billing"]}))
+
+    def setUp(self):
+        shutil.rmtree(os.path.join(self.paths["data"], "mastery"), ignore_errors=True)
+
+    def profile(self, **kw):
+        p = {"component": "kit:helper", "job": "When a change is proposed, it finds real defects before the merge.",
+             "good": [{"criterion": "Finds planted defects", "check": "Share found in changes with known defects"},
+                      {"criterion": "Few false alarms", "check": "Findings on clean changes"}],
+             "domain_terms": ["code review", "defect detection"],
+             "knowledge": [{"name": "OWASP Top 10", "version": "2025", "tier": "standard",
+                            "source": "https://owasp.org/Top10/2025/"},
+                           {"name": "House rules", "source": "https://wiki.acme-corp.example/rules"},
+                           {"name": "Team checklist"}],
+             "local_rules": ["Two approvals for payments"], "cadence_days": 30}
+        p.update(kw)
+        return p
+
+    def mastery(self, *args, **kw):
+        return run("mastery.py", list(args), self.env, **kw)
+
+    def save(self, check=True, **kw):
+        f = os.path.join(self.tmp, "profile.json")
+        fakehome.write(f, json.dumps(self.profile(**kw)))
+        return self.mastery("save", "--file", f, check=check)
+
+    def test_candidates_are_whatever_is_installed(self):
+        out = self.mastery("candidates", "--run-dir", self.run_dir).stdout
+        for name in ("demo-skill", "kit:helper", "kit:checker", "solo"):
+            self.assertIn(name, out)
+        self.assertEqual(out.split()[0], "demo-skill")   # the one that ran comes first
+        self.assertIn("(none)", self.mastery("list").stdout)   # nothing is preselected
+
+    def test_terms_that_would_leak_are_refused(self):
+        for term in ("acme billing review", "ACME-Corp code style", "review for dev@example.com", "see ~/notes/review",
+                     "https://example.com/review", "PAY-123 review", "demo-skill practices"):
+            p = self.save(check=False, domain_terms=[term])
+            self.assertNotEqual(p.returncode, 0, term)
+            self.assertIn("domain_terms", p.stderr, term)
+        self.save(domain_terms=["demo skill design", "ISO-9241 usability", "CI/CD pipelines", "SP 800-61"])
+
+    def test_incomplete_or_unknown_is_refused(self):
+        self.assertIn("not one of the maintained", self.save(check=False, component="nobody").stderr)
+        self.assertIn("good:", self.save(check=False, good=[]).stderr)
+        self.assertIn("tier", self.save(check=False, knowledge=[{"name": "X", "tier": "best"}]).stderr)
+
+    def test_only_a_confirmed_profile_is_looked_up_and_only_public_text_leaves(self):
+        self.save()
+        self.assertNotEqual(self.mastery("brief", "kit:helper", check=False).returncode, 0)
+        self.assertIn("(none)", self.mastery("due").stdout)
+        self.mastery("confirm", "kit:helper")
+        self.assertIn("kit:helper", self.mastery("due").stdout)
+        p = self.mastery("brief", "kit:helper")
+        brief = json.loads(p.stdout)
+        self.assertEqual(sorted(brief), ["domain_terms", "known", "since"])
+        self.assertEqual([k["name"] for k in brief["known"]], ["OWASP Top 10"])
+        for private in ("helper", "acme", "payments", "House rules", "checklist"):
+            self.assertNotIn(private, p.stdout)
+        self.assertIn("2 knowledge entries", p.stderr)
+
+    def test_change_needs_a_new_yes_and_keeps_the_look_up_date(self):
+        self.save()
+        self.mastery("confirm", "kit:helper")
+        self.mastery("scanned", "kit:helper")
+        self.assertIn("(none)", self.mastery("due").stdout)
+        self.save(job="Another job.")
+        p = json.loads(self.mastery("show", "kit:helper").stdout)
+        self.assertEqual(p["status"], "draft")
+        self.assertTrue(p["last_scan"])
+
+    def test_gate_ranks_by_source(self):
+        self.save()
+        src = lambda url, tier: {"url": url, "tier": tier}
+        cases = [
+            ("std", "required", [src("https://owasp.org/x", "standard")], "required"),
+            ("std-by-blog", "required", [src("https://blog.example.com/x", "practitioner"),
+                                         src("https://other.example.org/x", "practitioner")], "opportunity"),
+            ("paper", "opportunity", [src("https://dl.acm.org/x", "research")], "opportunity"),
+            ("one-blog", "opportunity", [src("https://blog.example.com/x", "practitioner")], "watch"),
+            ("posing", "required", [src("https://medium.com/x", "standard")], "watch"),
+            ("community", "opportunity", [src("https://dev.to/x", "community"),
+                                          src("https://someone.medium.com/x", "research")], "watch"),
+            ("preprint", "opportunity", [src("https://arxiv.org/abs/1", "research")], "watch"),
+            ("two-places", "retire", [src("https://arxiv.org/abs/1", "preprint"),
+                                      src("https://blog.example.com/x", "practitioner")], "retire"),
+            ("same-site", "opportunity", [src("https://www.example.com/a", "practitioner"),
+                                          src("https://example.com/b", "practitioner")], "watch"),
+            ("nothing", "required", [], None), ("no-link", "required", [src("a book", "standard")], None)]
+        f = os.path.join(self.tmp, "found.json")
+        fakehome.write(f, json.dumps([{"title": t, "class": c, "sources": s} for t, c, s, _ in cases]))
+        out = self.mastery("gate", "kit:helper", "--file", f, "--run-dir", self.run_dir).stdout
+        got = self.json(os.path.join("findings", "kit__helper.json"))
+        final = {x["title"]: x["class"] for x in got["findings"]}
+        self.assertEqual(final, {t: want for t, _, _, want in cases if want}, out)
+        self.assertEqual({x["title"] for x in got["dropped"]}, {"nothing", "no-link"})
+        self.assertEqual(got["findings"][0]["title"], "std")
+
+    def test_allowed_terms_is_the_way_out(self):
+        cfg = os.path.join(self.paths["data"], "config.json")
+        with open(cfg, encoding="utf-8") as fh:
+            before = fh.read()
+        try:
+            fakehome.write(cfg, json.dumps(dict(json.loads(before), mastery={"allowed_terms": ["acme-billing"]})))
+            self.save(domain_terms=["acme billing"])
+        finally:
+            fakehome.write(cfg, before)
+
+    def test_scorecard_row(self):
+        self.save()
+        self.mastery("confirm", "kit:helper")
+        run("scorecard.py", [self.run_dir], self.env)
+        rows = {r["key"]: r for r in self.json("scorecard.json")["rows"]}
+        self.assertEqual(rows["mastery_profiles"]["value"], 1)
+
+    def test_tool_boundaries(self):
+        """The agent that searches the web reads no files; the one that reads files has no web."""
+        def tools(name):
+            with open(os.path.join(fakehome.ROOT, "agents", name + ".md"), encoding="utf-8") as fh:
+                line = [l for l in fh.read().split("\n") if l.startswith("tools:")][0]
+            return {t.strip() for t in line.split(":", 1)[1].split(",")}
+        self.assertEqual(tools("domain-scout"), {"WebSearch", "WebFetch"})
+        self.assertEqual(tools("content-analyst"), {"Read", "Grep", "Glob"})
+
+
 class LedgerTest(Base):
     def test_life_cycle_menu_and_target(self):
         recs = [

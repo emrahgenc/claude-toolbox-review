@@ -102,6 +102,13 @@ def main():
             "; ".join(x for x in (", ".join("%s %d" % kv for kv in worst)[:160],
                                   "registry: %d to re-check" % due if due else "") if x))
 
+    profiles = [p for p in (load(f) for f in glob.glob(os.path.join(DATA, "mastery", "*.json"))) if p.get("component")]
+    if profiles:
+        confirmed = [p for p in profiles if p.get("status") == "confirmed"]
+        info(rows, "mastery_profiles", "Components with a confirmed mastery profile", len(confirmed),
+             "%d draft · %d never looked up" % (len(profiles) - len(confirmed),
+                                                len([p for p in confirmed if not p.get("last_scan")])))
+
     skills = summary.get("skills", {})
     eps = sum(v.get("episodes", 0) for v in skills.values())
     if eps:

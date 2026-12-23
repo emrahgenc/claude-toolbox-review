@@ -20,5 +20,13 @@
   "prod_guard_words": ["kubectl", "prod"],
   "watchers": [],
   "evidence_folders": [],
+  "mastery": {
+    "max_per_round": 2,
+    "cadence_days": 90,
+    "allowed_terms": [],
+    "community_hosts": ["medium.com", "dev.to", "substack.com", "linkedin.com", "reddit.com", "x.com", "twitter.com",
+                        "news.ycombinator.com", "stackoverflow.com", "quora.com", "hashnode.dev", "youtube.com"],
+    "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "researchgate.net"]
+  },
   "commit_prefix": ""
 }

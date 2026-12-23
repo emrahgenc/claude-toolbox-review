@@ -4,13 +4,14 @@ Toolbox Review treats your Claude Code setup as a system that needs maintenance,
 around one loop:
 
 ```
- CHARTER  ── your values, 14 areas, budgets, decision rights ── only you change it
+ CHARTER  ── your values, 15 areas, budgets, decision rights ── only you change it
     │
  SENSORS  (Python, local, deterministic, no model)
     session episodes · inventory · health · security · knowledge · git · forge · scorecard
     │      → ~/.claude/toolbox-review/runs/<run>/*.json
  LENSES   (read-only agents, in parallel)
     component-analyst · portfolio-architect · safety-auditor · process-analyst · values-auditor · scout
+    for components you picked: domain-scout (web, no files) → source gate → content-analyst (files, no web)
     │      → recommendations with evidence, impact, effort, door, complexity
  DECISION (main session)
     synthesis → report + scorecard → plain-language menu → apply what you approved (backup, commit)
@@ -50,10 +51,13 @@ Episode ids (`yymmdd-hhmm-<session prefix>`) are stable across runs, so a report
 | process-analyst | D4, D5, D13 | Flow and output quality of AI-assisted work; approval gates; exam candidates |
 | values-auditor | D8 | A sample of components and output against the charter's ten values |
 | scout | D9 | Official release notes and docs since the last scan, tied to your components (no personal data leaves) |
+| domain-scout | D15 | What the field of a component knows today: standards, research, practice, with sources |
+| content-analyst | D15 | Whether a component meets its own definition of good, and which outside findings fit it |
 
-All are read only (`Read`, `Grep`, `Glob`; the scout adds web search and fetch). If a plugin agent is not yet visible in
+All are read only (`Read`, `Grep`, `Glob`; the scout adds web search and fetch; the domain-scout has only those two, see
+[skill mastery](skill-mastery.md)). If a plugin agent is not yet visible in
 a session, the skill falls back to the built-in `Plan` agent with the agent file as its instructions — never to an agent
-that can write.
+that can write. The domain-scout has no fallback: its missing file access is the point.
 
 ## The ledger
 
