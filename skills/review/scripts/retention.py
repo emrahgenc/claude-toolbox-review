@@ -2,7 +2,7 @@
 """Retention for Toolbox Review data (charter section 7): episode files older than budgets retention_days.
 
 Episodes quote real work, so they are kept only as long as the charter allows. What goes: each old run's
-episodes/ folder and its inventory/health/security snapshots. What stays: summary.json, scorecard.json, recs.json
+episodes/ and bench/ folders and its inventory/health/security snapshots. What stays: summary.json, scorecard.json, recs.json
 and report.md (small, no transcript text beyond what the report already summarised), and the ledger.
 
 Dry run by default: it lists what would be deleted. Deletion is permanent, so the review runs --apply only
@@ -46,7 +46,7 @@ def main():
             continue
         if when >= cutoff:
             continue
-        for p in [os.path.join(d, "episodes")] + [os.path.join(d, f) for f in DROP_FILES]:
+        for p in [os.path.join(d, "episodes"), os.path.join(d, "bench")] + [os.path.join(d, f) for f in DROP_FILES]:
             if os.path.exists(p):
                 size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs) \
                     if os.path.isdir(p) else os.path.getsize(p)

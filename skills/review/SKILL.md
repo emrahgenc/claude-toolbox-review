@@ -210,11 +210,13 @@ below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost
    draft. Never touch team or organisation files.
 4. Mechanical checks: parse frontmatter; `compile` Python, `bash -n` shell; for a hook, a blocked and an allowed
    sample input.
-5. **Exams (skill changes):** before the change `exams.py for-skill <skill>`. Give the user the commands of runnable
-   exams (they start them; exams never write to forges), record with `exams.py record <X> pass|fail|partial --commit
-   <sha before>`; after the change the same with the new commit. An exam that passed before and fails after means the
-   change is not applied: revert or fix. Without runnable exams, read the written expectations against the change and
-   note the result.
+5. **Exams (skill and agent changes):** before the change `exams.py for-skill <component>`.
+   - Exams for the bench: read `${CLAUDE_SKILL_DIR}/references/exams.md` and test the change on a draft **before** step 3
+     touches the installed component. No gain, no change.
+   - Runnable exams: give the user the commands (they start them; exams never write to forges), record with
+     `exams.py record <X> pass|fail|partial --commit <sha before>`, after the change the same with the new commit. One
+     that passed before and fails after means revert or fix.
+   - Neither: read the written expectations against the change and say that it was not tested.
 6. Commit **only the paths you touched** in the repository that holds them (never `git add -A`: other sessions may
    have unfinished work). Message: `<config commit_prefix>toolbox-review: <id> <title>` plus the session's commit
    trailer.

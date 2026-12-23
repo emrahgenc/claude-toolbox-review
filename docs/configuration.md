@@ -25,6 +25,9 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |
 | `mastery.allowed_terms` | `[]` | General words the leak check mistakes for a name from your machine (a project folder called `payments`) |
 | `mastery.community_hosts`, `mastery.preprint_hosts` | (built-in lists) | Sites whose findings count as community posts or preprints, whatever the agent says. A list replaces the default list |
+| `exams.max_cases` | 6 | Exams per bench. A bench starts two agent runs per exam plus two judges |
+| `exams.min_cases` | 4 | With fewer comparable exams nothing counts as proven |
+| `exams.min_gain` | 0.05 | How much higher (0-1) a draft must score to count as better; below twice this, the bench runs once more |
 | `commit_prefix` | `""` | Prefix for commits the review makes when applying a change (e.g. a ticket id your hooks require) |
 | `approval_words` | (built-in English + Turkish list) | Extra words that count as "approved" when you answer a proposal |
 | `fix_words` | (fix, revert, lint, typo …) | Extra commit-subject words that mark a commit as a fix |
@@ -82,6 +85,8 @@ never edits it.
   runs/<yyyymmdd-hhmmss>/
     summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json
     episodes/<skill>.json   short summaries of each run of a skill (deleted after retention_days)
+    findings/<component>.json   outside findings after the source gate
+    bench/<component>-<n>/      both versions, tasks, answers, marks, result.json (deleted after retention_days)
     recs.json  report.md
   backups/<recommendation id>/   copies of files outside git, taken before a change
 ```

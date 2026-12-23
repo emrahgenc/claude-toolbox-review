@@ -29,6 +29,7 @@ Nothing changes without your approval. Your data stays on your machine.
 | Process and quality | How your merge/pull requests fare in review (GitLab or GitHub, read only), fixes after merge, AI share of your commits |
 | Technology radar | New Claude Code and model features, tied to the components they would improve |
 | Mastery | For components you pick: is it good at its job? Standards, research and practice of its field, with sources, turned into small changes that fit ([how](docs/skill-mastery.md)) |
+| Exams | A changed component must beat its current version on the same exams, marked blind, before it replaces it |
 | Values | Whether your toolbox follows the rules you wrote down (approval gates, evidence, privacy) |
 
 Every recommendation carries evidence (an episode id and date, file:line, a measure), an impact/effort estimate, whether

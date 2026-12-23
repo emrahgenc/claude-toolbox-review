@@ -52,6 +52,7 @@ Episode ids (`yymmdd-hhmm-<session prefix>`) are stable across runs, so a report
 | values-auditor | D8 | A sample of components and output against the charter's ten values |
 | scout | D9 | Official release notes and docs since the last scan, tied to your components (no personal data leaves) |
 | domain-scout | D15 | What the field of a component knows today: standards, research, practice, with sources |
+| exam-writer, exam-taker, exam-judge | D13 | Whether a changed version really does the job better, see [Exams](#exams) |
 | content-analyst | D15 | Whether a component meets its own definition of good, and which outside findings fit it |
 
 All are read only (`Read`, `Grep`, `Glob`; the scout adds web search and fetch; the domain-scout has only those two, see
@@ -73,6 +74,12 @@ change. Later rounds compare episodes after the change against that baseline and
 Repeated corrections become **exams**: a replayable case (input, expected behaviour) attached to a skill. Before and
 after a skill change the review lists its exams; an exam that passed before and fails after means the change is not
 done.
+
+A self-contained exam (`"mode": "bench"`) runs on the **exam bench**: the current version and a draft answer the same
+exams, and the draft replaces the installed component only if it wins. `bench.py` freezes both versions, hands out the
+tasks, reads the answers from the agents' own logs, runs the exact checks, and counts. Three agents do the rest, none
+can write: `exam-writer` (never told what change is planned), `exam-taker` (plays one version on one exam), `exam-judge`
+(marks both answers without knowing which is which). See [skill mastery](skill-mastery.md#the-exam-bench).
 
 ## Decision rights
 

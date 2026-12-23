@@ -28,5 +28,6 @@
                         "news.ycombinator.com", "stackoverflow.com", "quora.com", "hashnode.dev", "youtube.com"],
     "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "researchgate.net"]
   },
+  "exams": { "max_cases": 6, "min_cases": 4, "min_gain": 0.05 },
   "commit_prefix": ""
 }

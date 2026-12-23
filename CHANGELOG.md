@@ -6,6 +6,10 @@
   of what a good result looks like; `domain-scout` looks up the standards, research and practice of the field;
   `mastery.py gate` ranks each finding by its sources; `content-analyst` proposes small changes that fit. Only general
   search terms you confirmed leave the machine. New menu group "up-to-date knowledge". See docs/skill-mastery.md.
+- Exam bench (`bench.py`, charter D13): the current version of a component and a draft answer the same exams; exact checks
+  first, then two judges who see the answers unlabelled and in opposite order; the draft is kept only when it scores
+  higher (or is not worse, when that is its promise). Every third exam is held back. New agents `exam-writer`,
+  `exam-taker`, `exam-judge`; `exams.py add` accepts self-contained exams (`"mode": "bench"`).
 - `tests/test_community.py` keeps home paths, private mail addresses and names from a contributor's own toolbox out of
   the repository; the rule is in CLAUDE.md.
 - Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a

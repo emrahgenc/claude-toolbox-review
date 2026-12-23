@@ -106,8 +106,10 @@ def main():
     if profiles:
         confirmed = [p for p in profiles if p.get("status") == "confirmed"]
         info(rows, "mastery_profiles", "Components with a confirmed mastery profile", len(confirmed),
-             "%d draft · %d never looked up" % (len(profiles) - len(confirmed),
-                                                len([p for p in confirmed if not p.get("last_scan")])))
+             "%d draft · %d never looked up · %d with an exam set" % (
+                 len(profiles) - len(confirmed), len([p for p in confirmed if not p.get("last_scan")]),
+                 len({p["component"] for p in confirmed} & {x.get("skill") for x in load(
+                     os.path.join(DATA, "exams.json")).get("exams", []) if x.get("mode") == "bench"})))
 
     skills = summary.get("skills", {})
     eps = sum(v.get("episodes", 0) for v in skills.values())

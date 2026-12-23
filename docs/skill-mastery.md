@@ -5,7 +5,7 @@ A correctness finding exists because you corrected something, and a change count
 loop has a ceiling: **what neither you nor the component knows never becomes a signal.** A review skill can teach the
 2021 numbering of a security standard for years without anyone correcting it.
 
-Mastery adds what is missing: a teacher from outside, a definition of good to aim for, and later a judge that is not your
+Mastery adds what is missing: a teacher from outside, a definition of good to aim for, and a judge that is not your
 patience.
 
 ## How it works
@@ -18,6 +18,9 @@ patience.
  JUDGEMENT         content-analyst: does it fit this component and its job? (files, no web)
         │              → at most 5 small, sourced changes, each naming what goes out
  DECISION          the same plain-language menu, backup, commit and ledger as every other change
+        │
+ JUDGE             exam bench: current version and draft on the same exams, marked blind
+                       → better: the draft replaces the installed version · not better: nothing changes
 ```
 
 **You pick the components.** The plugin lists what is installed on your machine; nothing is preselected and there is no
@@ -66,12 +69,44 @@ Only the general search terms you confirmed and the public standards the profile
 The script recognises names it can find on your machine. It cannot know every product or customer name, which is why you
 see the search terms before you confirm a profile.
 
+## The exam bench
+
+A changed text always reads better to whoever changed it, so a change has to win before it is installed.
+
+1. **Exams first.** `exam-writer` writes about six self-contained cases from the job, with a planted truth, before anyone
+   talks about a change. You confirm that they show what matters.
+2. **A draft, not the original.** The change is made in a copy. The installed component stays as it is until the end.
+3. **Same exams, both versions.** Each version answers each exam in its own fresh agent that can only read.
+4. **Marked blind.** What a script can decide, a script decides. The rest goes to two judges who get the answers as 1 and
+   2, one judge in the reverse order of the other.
+5. **Counted by a script.** `bench.py` reads answers and marks from the agents' own logs; the session that made the
+   change never passes them on.
+
+| What could go wrong | What the bench does |
+|---|---|
+| The exams fit the change | The writer is never told about it |
+| The judge likes the first, the longer or the familiar answer | Two judges in opposite order; yes/no per criterion instead of "which is better"; both answers come from the same model unless the change is about the model |
+| A run peeks at the key or at the other version | Its tool calls are checked afterwards; the run does not count |
+| One lucky answer | A close result is repeated once and everything is pooled; there is no third time |
+| The change is tuned until it passes | Every third exam is held back and never shown; at most two drafts |
+| It gets better on average but loses something vital | Guard exams: losing one drops the draft, whatever the average |
+
+A change that promises a better result must score higher. A change with another reason (a standard was updated, tokens are
+saved, a cheaper model) must not score lower.
+
+**Limits.** Six exams show a direction, not statistical proof. The bench reaches only what an agent can show by reading
+and answering: a component whose job is to run or send something is judged by eye instead. Results belong to the model
+they were run on. That is why the measure from real use in the ledger still has the last word.
+
+To test a whole plugin against having no plugin at all, or in CI, use Claude Code's own `claude plugin eval`. The bench
+answers a different question: is this version better than the one before?
+
 ## Phases
 
 | Phase | What | State |
 |---|---|---|
 | 0 | Outdated standards in skill and agent texts, checked against a registry | done |
 | 1 | Mastery profiles, domain-scout, source gate, content-analyst, `mastery` mode | done |
-| 2 | Judge: exams that measure how good a component is; old and new version compared on the same cases, some held back; a change that does not score better is not kept. Model judges are biased towards position, length and their own output ([survey](https://arxiv.org/abs/2411.15594)), so exact checks come first and the judge compares blind | planned |
+| 2 | Exam bench: old and new version compared on the same exams, some held back; a change that does not score better is not kept. Model judges are biased towards position, length and their own output ([survey](https://arxiv.org/abs/2411.15594)), so exact checks come first and the marking is blind | done |
 | 3 | Levels and a stopping rule: two rounds without a gain put a component into upkeep; removing old workarounds that newer models no longer need, proven by the same exams | planned |
 | 4 | Knowledge shared by several components in one place | planned |

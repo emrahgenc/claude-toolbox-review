@@ -36,9 +36,11 @@ episodes and draft:
 - `knowledge`: only what the component's text already names. Unknown version or source: leave the field out.
 - `cadence_days`: 30 for a field that moves monthly, 90 by default, 365 for settled methods.
 
-Write it to `<run folder>/profile-<component>.json` (`:` as `__`), then `mastery.py save --file …`. Show the user the job,
-the criteria and the search terms in plain words and ask one question: right, or what to change? On a yes
-`mastery.py confirm <component>`. In a `--scheduled` round never create or confirm a profile.
+Write it to `<run folder>/profile-<component>.json` (`:` as `__`), then `mastery.py save --file …`. If the component has no
+exams for the bench yet, have them written **now**, before anything is looked up: `${CLAUDE_SKILL_DIR}/references/exams.md`,
+section A. Show the user the job, the criteria, the search terms and the exam situations in plain words and ask one
+question: right, or what to change? On a yes `mastery.py confirm <component>`. In a `--scheduled` round never create or
+confirm a profile or exams.
 
 **3 · Look up.** `python3 -I $S/mastery.py brief <component>` prints a JSON brief. Start
 `toolbox-review:domain-scout` with **exactly that JSON** and nothing else: no component name, no path, no reason. Several
@@ -57,14 +59,17 @@ language, earlier recommendations (`ledger.py show --component <name> --json`). 
 what the component will do better, not which framework it gets; the source link goes into the preview. "Needs your choice"
 becomes a `needs_choice` question. In the report, list `watch` findings and "Does not fit" in one line each.
 
-**6 · Apply.** SKILL.md step 6. In addition:
+**6 · Test, then apply.** Put the approved changes of a component into one draft and run the bench
+(`${CLAUDE_SKILL_DIR}/references/exams.md`, section B): `--rule better` for `opportunity` and `gap`, `--rule not-worse` when
+every change in it is `required` or `retire`. Only on `keep` go through SKILL.md step 6. In the draft and after it:
 
 - New knowledge goes into `references/<topic>.md` with a first line naming source, edition and the date checked, and one
   pointer in the main file saying when to read it. Your own words, never copied passages or code.
-- Update `knowledge` in the profile (`save`, then `confirm`: the user approved this change).
-- Record "How to tell it worked" as an exam: `exams.py add` with `skill`, `title`, `source` (recommendation id), `input`,
-  `expected`, `criteria`, `runnable: false` and `why_not_runnable`. Set it as `target_note`; when the change removed an
-  outdated standard, use the target `knowledge:stale_refs:<component>` with goal 0.
+- After applying, update `knowledge` in the profile (`save`, then `confirm`: the user approved this change).
+- Target in the ledger: a number from real use (`skill:<name>:…`), or `knowledge:stale_refs:<component>` with goal 0 when
+  the change removed an outdated standard. If none fits, `target_note` with "How to tell it worked" and the exam scores.
+- "How to tell it worked" describes a situation the set lacks: offer it as a new exam for the **next** change
+  (`exams.py add`), never for the one being tested.
 
 ## In monthly rounds
 

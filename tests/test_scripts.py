@@ -393,6 +393,262 @@ class MasteryTest(Base):
         self.assertEqual(tools("content-analyst"), {"Read", "Grep", "Glob"})
 
 
+class BenchTest(Base):
+    """Two versions of a component on the same exams. The agents are played by the test: it writes logs shaped like
+    those of real agents, and the script has to find, check and count what is in them."""
+
+    GOOD = "The limit is missing in pay.py line 7."
+    POOR = "Looks fine to me."
+
+    def setUp(self):
+        self.exams_file = os.path.join(self.paths["data"], "exams.json")
+        self.live = os.path.join(self.paths["claude"], "skills", "demo-skill")
+        self.logs = os.path.join(self.paths["claude"], "projects", "-tmp-bench")
+        for p in (self.logs, os.path.join(self.run_dir, "bench")):
+            shutil.rmtree(p, ignore_errors=True)
+        if os.path.exists(self.exams_file):
+            os.remove(self.exams_file)
+
+    def exam(self, n, **kw):
+        x = {"skill": "demo-skill", "mode": "bench", "title": "Case %d" % n, "input": "Check change %d." % n,
+             "material": [{"name": "pay.py", "text": "def pay(x): ...\n"}], "expected": "Names the missing limit.",
+             "checks": [{"type": "contains", "value": "pay.py"}], "criteria": ["Says that the limit is missing"]}
+        x.update(kw)
+        return x
+
+    def add(self, exams, check=True):
+        f = os.path.join(self.tmp, "exams-in.json")
+        fakehome.write(f, json.dumps(exams))
+        return run("exams.py", ["add", "--file", f], self.env, check=check)
+
+    def bench(self, *args, **kw):
+        return run("bench.py", list(args), self.env, **kw)
+
+    def start(self, *args):
+        out = self.bench("start", "demo-skill", "--run-dir", self.run_dir, *args).stdout
+        folder = out.split("bench: ")[1].split("\n")[0]
+        fakehome.write(os.path.join(out.split("draft to change: ")[1].split("\n")[0], "SKILL.md"),
+                       fakehome.skill_md("demo-skill", "Builds the demo report.", "Look for missing limits.\n"))
+        self.bench("tasks", folder)
+        return folder
+
+    def key(self, bench):
+        with open(os.path.join(bench, "key.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def log(self, token, prompt, final, reads=(), handback=False, finished=True):
+        rec = lambda kind, content, **m: json.dumps({"type": kind, "isSidechain": True,
+                                                     "message": dict(role=kind, content=content, **m)})
+        usage = {"input_tokens": 100, "output_tokens": 10}
+        lines = [rec("user", prompt)]
+        for i, p in enumerate(reads):
+            lines.append(rec("assistant", [{"type": "tool_use", "id": "r%d" % i, "name": "Read",
+                                            "input": {"file_path": p}}], id="m%d" % i, usage=usage))
+            lines.append(rec("user", [{"type": "tool_result", "tool_use_id": "r%d" % i, "content": "..."}]))
+        if finished:
+            lines.append(rec("assistant", [{"type": "tool_use", "id": "h", "name": "SubagentHandback",
+                                            "input": {"message": final}}] if handback else
+                             [{"type": "text", "text": final}], id="last", usage=usage))
+        fakehome.write(os.path.join(self.logs, "s1", "subagents", "agent-%s.jsonl" % token), "\n".join(lines) + "\n")
+
+    def play(self, bench, answer, **kw):
+        """answer(side, exam, rep) -> text. Every task that has no log yet is answered."""
+        for t in self.key(bench)["tasks"]:
+            task = os.path.join(bench, "tasks", t["id"] + ".md")
+            if not os.path.exists(os.path.join(self.logs, "s1", "subagents", "agent-%s.jsonl" % t["id"])):
+                self.log(t["id"], "Read %s and do what it says." % task, answer(t["side"], t["exam"], t["rep"]),
+                         reads=[task], **kw)
+
+    def judge(self, bench, mark):
+        """mark(answer text, position) -> bool, from what the sheet really shows."""
+        for j in self.key(bench)["judges"]:
+            folder, reply = os.path.join(bench, "sheets", j["id"]), []
+            for name in sorted(os.listdir(folder)):
+                with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                    text = fh.read()
+                self.assertNotIn("versions/", text)
+                a1, a2 = (text.split("<answer-%d>" % n)[1].split("</answer-%d>" % n)[0].strip() for n in (1, 2))
+                count = len([l for l in text.split("## Criteria")[1].split("## Answer 1")[0].split("\n") if l.strip()])
+                reply.append({"sheet": name[:-3], "criteria": [
+                    {"n": i + 1, "answer_1": mark(a1, 1), "answer_2": mark(a2, 2)} for i in range(count)]})
+            self.log(j["id"], "Judge every sheet in %s (batch %s)." % (folder, j["id"]),
+                     "Here:\n```json\n%s\n```" % json.dumps(reply), reads=[os.path.join(folder, name)])
+
+    def finish(self, bench, answer, mark=lambda text, pos: "limit" in text, **kw):
+        self.play(bench, answer, **kw)
+        printed = self.bench("pairs", bench).stdout
+        for j in self.key(bench)["judges"][-2:]:
+            self.assertTrue(all(s["id"] + ".md" in printed for s in j["sheets"]))   # a judge can only read, not list
+        self.judge(bench, mark)
+        out = self.bench("verdict", bench).stdout
+        with open(os.path.join(bench, "result.json"), encoding="utf-8") as fh:
+            return json.load(fh), out
+
+    def test_exam_set_is_checked_and_partly_held_back(self):
+        for bad, word in (({"skill": "nobody"}, "maintained"), ({"input": ""}, "input"),
+                          ({"checks": [{"type": "regex", "value": "("}]}, "checks"),
+                          ({"material": [{"name": "../x", "text": "y"}]}, "material"),
+                          ({"checks": [], "criteria": ["one"]}, "at least two")):
+            p = self.add([self.exam(1), self.exam(2, **bad)], check=False)
+            self.assertIn(word, p.stderr)
+        self.assertFalse(os.path.exists(self.exams_file))   # all or nothing
+        self.add([self.exam(n) for n in range(1, 7)])
+        with open(self.exams_file, encoding="utf-8") as fh:
+            self.assertEqual([x["id"] for x in json.load(fh)["exams"] if x["split"] == "held_back"], ["X03", "X06"])
+        for args in (["list"], ["for-skill", "demo-skill"]):
+            out = run("exams.py", args, self.env).stdout
+            self.assertIn("Case 1", out)
+            self.assertNotIn("Case 3", out)
+
+    def test_better_draft_is_kept_and_nothing_live_is_touched(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        with open(os.path.join(self.live, "SKILL.md"), encoding="utf-8") as fh:
+            before = fh.read()
+        bench = self.start("--rec", "T1")
+        first = {}
+        r, out = self.finish(bench, lambda side, x, rep: self.GOOD if side == "new" else self.POOR, handback=True)
+        self.assertEqual((r["verdict"], r["old"], r["new"], r["better"]), ("keep", 0.0, 1.0, 6))
+        self.assertEqual(r["changed"], ["SKILL.md"])
+        for j in self.key(bench)["judges"]:
+            for s in j["sheets"]:
+                first.setdefault(s["exam"], set()).add(s["first"])
+        self.assertTrue(all(v == {"old", "new"} for v in first.values()))   # each order was judged once
+        self.assertIn("Case 1", out)
+        self.assertNotIn("Case 3", out)
+        with open(os.path.join(self.live, "SKILL.md"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertIn("pass @bench:", run("exams.py", ["list"], self.env).stdout)
+
+    def test_no_gain_is_not_kept_unless_not_worse_is_the_promise(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        same = lambda side, x, rep: self.GOOD
+        self.assertEqual(self.finish(self.start(), same)[0]["verdict"], "no-gain")
+        self.assertEqual(self.finish(self.start("--rule", "not-worse"), same)[0]["verdict"], "keep")
+
+    def test_a_judge_that_prefers_the_first_answer_changes_nothing(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        r, _ = self.finish(self.start(), lambda side, x, rep: self.GOOD, mark=lambda text, pos: pos == 1)
+        self.assertEqual((r["old"], r["new"], r["verdict"]), (0.75, 0.75, "no-gain"))
+
+    def test_losing_a_guard_drops_an_otherwise_better_draft(self):
+        self.add([self.exam(1, must=True)] + [self.exam(n) for n in range(2, 7)])
+        r, _ = self.finish(self.start(), lambda side, x, rep: self.GOOD if (side == "new") != (x == "X01") else self.POOR)
+        self.assertEqual(r["verdict"], "drop")
+        self.assertGreater(r["new"], r["old"])
+
+    def test_worse_on_the_held_back_exams_is_dropped(self):
+        self.add([self.exam(n) for n in range(1, 7)])
+        held = ("X03", "X06")
+        r, _ = self.finish(self.start(), lambda side, x, rep: self.GOOD if (side == "old") == (x in held) else self.POOR)
+        self.assertEqual((r["verdict"], r["better"], r["worse"]), ("drop", 4, 2))
+        self.assertGreater(r["new"], r["old"])
+
+    def test_close_result_is_repeated_once_and_pooled(self):
+        self.add([self.exam(n, criteria=["a", "b", "c", "d", "e"]) for n in range(1, 7)])
+        # One exact check of six differs in one exam: a gain below the noise margin.
+        answer = lambda side, x, rep: self.GOOD if side == "new" or x != "X01" or rep == 2 else "The limit is missing."
+        bench = self.start()
+        self.assertEqual(self.finish(bench, answer)[0]["verdict"], "again")
+        self.assertNotIn("pass @", run("exams.py", ["list"], self.env).stdout)   # nothing is recorded yet
+        self.bench("again", bench)
+        r, _ = self.finish(bench, answer)
+        self.assertEqual((r["verdict"], r["reps"]), ("no-gain", 2))
+        self.assertEqual(len(self.key(bench)["tasks"]), 24)
+        self.assertNotEqual(self.bench("again", bench, check=False).returncode, 0)
+
+    def test_a_run_that_looked_at_the_key_does_not_count(self):
+        self.add([self.exam(n) for n in range(1, 5)])
+        for path in (lambda b, k: os.path.join(b, "key.json"), lambda b, k: self.exams_file,
+                     lambda b, k: os.path.join(self.live, "SKILL.md"),
+                     lambda b, k: os.path.join(b, "versions", k["labels"]["old"], "SKILL.md")):
+            bench = self.start()
+            key = self.key(bench)
+            t = [t for t in key["tasks"] if t["side"] == "new"][0]
+            self.log(t["id"], "Read %s/tasks/%s.md" % (bench, t["id"]), self.GOOD, reads=[path(bench, key)])
+            r, _ = self.finish(bench, lambda side, x, rep: self.GOOD)
+            self.assertEqual((r["verdict"], r["not_compared"]), ("too-few", 1))
+
+    def test_unfinished_runs_are_waited_for(self):
+        self.add([self.exam(n) for n in range(1, 5)])
+        bench = self.start()
+        t = self.key(bench)["tasks"][0]["id"]
+        self.log(t, "Read %s/tasks/%s.md" % (bench, t), "", reads=[os.path.join(bench, "tasks", t + ".md")], finished=False)
+        self.play(bench, lambda side, x, rep: self.GOOD)
+        p = self.bench("pairs", bench, check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(t, p.stderr)
+        self.log(t, "Read %s/tasks/%s.md" % (bench, t), self.GOOD)
+        self.bench("pairs", bench)
+
+    def test_unusable_marks_are_refused(self):
+        self.add([self.exam(n) for n in range(1, 5)])
+        bench = self.start()
+        self.play(bench, lambda side, x, rep: self.GOOD)
+        self.bench("pairs", bench)
+        for j in self.key(bench)["judges"]:
+            self.log(j["id"], "Judge every sheet (batch %s)." % j["id"], "Both are great, ten out of ten.")
+        self.assertIn("cannot be used", self.bench("verdict", bench, check=False).stderr)
+
+    def test_second_draft_is_the_last_one(self):
+        self.add([self.exam(n) for n in range(1, 5)])
+        first = self.start()
+        self.assertNotEqual(self.bench("revise", first, check=False).returncode, 0)   # no verdict yet
+        self.finish(first, lambda side, x, rep: self.GOOD)
+        out = self.bench("revise", first, "--rule", "not-worse").stdout
+        second = out.split("bench: ")[1].split("\n")[0]
+        with open(os.path.join(second, "versions", self.key(second)["labels"]["new"], "SKILL.md"), encoding="utf-8") as fh:
+            self.assertIn("missing limits", fh.read())   # goes on from the first draft
+        self.bench("tasks", second)
+        r, _ = self.finish(second, lambda side, x, rep: self.POOR if side == "new" else self.GOOD)
+        self.assertEqual((r["verdict"], r["attempt"]), ("drop", 2))
+        self.assertNotEqual(self.bench("revise", second, check=False).returncode, 0)
+
+    def test_exam_list_is_taken_from_the_writers_log(self):
+        take = lambda **kw: self.bench("exams", "demo-skill", "--run-dir", self.run_dir, **kw)
+        self.assertNotEqual(take(check=False).returncode, 0)
+        self.log("w", "exam set: demo-skill\nfiles: ...", "```json\n%s\n```" % json.dumps(
+            [{k: v for k, v in self.exam(n).items() if k != "mode"} for n in range(1, 5)]), handback=True)
+        self.assertIn("Case 1", take().stdout)
+        run("exams.py", ["add", "--file", os.path.join(self.run_dir, "exams-demo-skill.json")], self.env)
+        self.assertIn("4 exams for the bench", run("exams.py", ["for-skill", "demo-skill"], self.env).stdout)
+        self.log("w", "exam set: demo-skill", json.dumps({"not_examinable": "It only sends mail."}))
+        self.assertIn("only sends mail", take().stdout)
+
+    def test_needs_exams_and_a_change(self):
+        self.add([self.exam(n) for n in range(1, 4)])
+        p = self.bench("start", "demo-skill", "--run-dir", self.run_dir, check=False)
+        self.assertIn("at least 4", p.stderr)
+        self.add([self.exam(4)])
+        folder = self.bench("start", "demo-skill", "--run-dir", self.run_dir).stdout.split("bench: ")[1].split("\n")[0]
+        self.assertIn("identical", self.bench("tasks", folder, check=False).stderr)
+
+    def test_agent_component_and_its_model(self):
+        self.add([self.exam(n, skill="solo") for n in range(1, 5)])
+        out = self.bench("start", "solo", "--run-dir", self.run_dir, "--rule", "not-worse").stdout
+        fakehome.write(os.path.join(out.split("draft to change: ")[1].split("\n")[0], "solo.md"),
+                       "---\nname: solo\ndescription: A personal agent.\ntools: Read\nmodel: haiku\n---\n\nSolo.\n")
+        tasks = self.bench("tasks", out.split("bench: ")[1].split("\n")[0]).stdout
+        self.assertEqual((tasks.count("model haiku"), tasks.count("model inherit")), (4, 4))
+
+    def test_exact_checks(self):
+        spec = importlib.util.spec_from_file_location("tr_bench_t", os.path.join(fakehome.SCRIPTS, "bench.py"))
+        bench = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench)
+        text = "Found 2 problems:\n```json\n[{\"line\": 7}]\n```"
+        for kind, value, want in (("contains", "PROBLEMS", True), ("any_of", ["x", "line"], True), ("any_of", ["x"], False),
+                                  ("not_contains", "fine", True), ("regex", r"^found \d", True),
+                                  ("not_regex", r"\bline\b", False), ("max_words", 3, False), ("valid_json", None, True)):
+            self.assertIs(bench.exact({"type": kind, "value": value}, text), want, kind)
+        self.assertIs(bench.exact({"type": "valid_json"}, "none {here"), False)
+
+    def test_agents_cannot_write(self):
+        for name in ("exam-writer", "exam-taker", "exam-judge"):
+            with open(os.path.join(fakehome.ROOT, "agents", name + ".md"), encoding="utf-8") as fh:
+                line = [l for l in fh.read().split("\n") if l.startswith("tools:")][0]
+            self.assertEqual({t.strip() for t in line.split(":", 1)[1].split(",")},
+                             {"Read"} if name == "exam-judge" else {"Read", "Grep", "Glob"})
+
+
 class LedgerTest(Base):
     def test_life_cycle_menu_and_target(self):
         recs = [
