@@ -20,6 +20,8 @@ Names:
   knowledge:stale_refs | knowledge:stale_refs:<component>
                                               standard references older than the registry's current version, or
                                               OWASP codes in an old numbering (knowledge.json)
+  knowledge:shared_outdated | knowledge:shared_outdated:<topic>
+                                              copies of shared knowledge packs that are behind their pack
   forge:median_review_threads | git:post_merge_fix_mrs
 """
 import argparse
@@ -130,6 +132,11 @@ def compute(run_dir, name, after=None, before=None):
             comp = hits[0] if len(hits) == 1 else comp
         c = k["components"].get(comp)
         return (c.get("stale", 0), 1) if c else (None, 0)
+    if parts[0] == "knowledge" and len(parts) >= 2 and parts[1] == "shared_outdated":
+        s = (load(os.path.join(run_dir, "knowledge.json"), {}) or {}).get("shared")
+        if not s:
+            return None, 0
+        return len([c for c in s["copies"] if c["state"] == "outdated" and parts[2:] in ([], [c["topic"]])]), 1
     if name in ("forge:median_review_threads", "gitlab:median_review_threads"):
         f = os.path.join(run_dir, "forge.json")
         t = (load(f if os.path.exists(f) else os.path.join(run_dir, "gitlab.json"), {}) or {}).get("total") or {}

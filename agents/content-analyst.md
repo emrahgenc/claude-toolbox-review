@@ -22,10 +22,13 @@ not change files.
 - **Mastery profile** (path): the job, what a good result looks like (`good`), the knowledge it rests on, and
   `local_rules`. The user confirmed it; it is your yardstick.
 - **Definition files** of the component: read them in full, supporting files where a finding touches them.
-- **Findings** (`findings/<component>.json` in the run folder): outside knowledge that passed the source gate. If the file
-  is missing, work from the profile and `knowledge.json` and say so.
-- `knowledge.json` rows of this component (outdated standards), `episodes/<component>.json` if it ran, earlier
+- **Findings** (path): outside knowledge that passed the source gate. If the brief names none, work from the profile and
+  `knowledge.json` and say so. If it names one you cannot open, stop and report that.
+- `knowledge.json` rows of this component (outdated standards), its episodes file (path) if it ran, earlier
   recommendations with their status and reason.
+
+Do not open `exams.json`, `exams-*.json` or the folder `bench/`: a change made with the exams in view proves nothing. Exam
+results you may use are in the brief.
 
 ## How to judge
 
@@ -39,7 +42,10 @@ not change files.
 4. **Order of authority:** law and company policy, team rules, the user's own preferences, standards, research and
    practice. A finding that contradicts one of the user's `local_rules` is never applied quietly: return it as a choice.
 5. **Small steps.** Add or replace a few lines; never rewrite the file, that loses details nobody meant to lose. Knowledge
-   goes to `references/<topic>.md`, read only when needed; the main file keeps the decision and a pointer.
+   goes to `references/<topic>.md`, read only when needed; the main file keeps the decision and a pointer. An **agent** is
+   one file and has no `references/`: give it only the one fact it needs.
+   Text between `shared-knowledge` marks is a copy of a shared pack: never change it in place, say what the pack should
+   say (**Change**: "pack <topic>: …"). Marks in the files and `knowledge.json` → `shared` show which exist.
 6. **One in, one out.** For every addition name what can go: the text it replaces, a rule the current model follows
    anyway, a duplicate.
 

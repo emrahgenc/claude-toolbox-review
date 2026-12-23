@@ -30,6 +30,7 @@ Nothing changes without your approval. Your data stays on your machine.
 | Technology radar | New Claude Code and model features, tied to the components they would improve |
 | Mastery | For components you pick: is it good at its job? Standards, research and practice of its field, with sources, turned into small changes that fit ([how](docs/skill-mastery.md)) |
 | Exams | A changed component must beat its current version on the same exams, marked blind, before it replaces it |
+| Shared knowledge | Keeps facts several components rest on in one place and names every copy left behind by a new edition |
 | Upkeep and slimming | Stops improving a component when two rounds bring no gain; checks on a new model which instructions are no longer needed |
 | Values | Whether your toolbox follows the rules you wrote down (approval gates, evidence, privacy) |
 
@@ -107,8 +108,8 @@ questions" when it thinks something should change.
 
 - **Sensors** are plain Python scripts (`skills/review/scripts/`): deterministic, free, repeatable and closed to prompt
   injection. They write JSON into a run folder.
-- **Review agents** (`agents/`) only read (`Read`, `Grep`, `Glob`; the scout also searches the web, without any of your
-  data; the domain-scout searches the web and cannot read files at all). They return recommendations; they never decide.
+- **Review agents** (`agents/`) either read your files or search the web, never both, and cannot write. They return
+  recommendations; they never decide.
 - **The main session** synthesises, asks you, applies, commits, and records every recommendation in a ledger with a
   baseline and a target measure.
 

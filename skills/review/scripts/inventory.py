@@ -253,11 +253,8 @@ def team_repo_entries():
             rules.append({"path": os.path.relpath(p, repo), "chars": len(t), "path_scoped": bool(frontmatter(t).get("paths"))})
         settings = load_json(os.path.join(c, "settings.json"))
         claude_md = read(os.path.join(repo, "CLAUDE.md"))
-        sdlc = {}
-        for d in sorted(glob.glob(os.path.join(repo, ".sdlc", "*"))):
-            if os.path.isdir(d):
-                sdlc[os.path.basename(d)] = len([p for p in glob.glob(os.path.join(d, "**", "*"), recursive=True)
-                                                 if os.path.isfile(p)])
+        process = {p: sum(len(names) for _, _, names in os.walk(os.path.join(repo, p)))
+                   for p in CFG.config().get("process_paths", [])}
         always = len(claude_md) + sum(r["chars"] for r in rules if not r["path_scoped"]) \
             + sum(s["description_chars"] for s in skills if s["model_invocable"]) \
             + sum(a["description_chars"] for a in agents)
@@ -268,7 +265,7 @@ def team_repo_entries():
             "commands": len(glob.glob(os.path.join(c, "commands", "*.md"))),
             "hooks": hook_entries(settings.get("hooks"), "team settings.json"),
             "permissions": {k: len(v or []) for k, v in (settings.get("permissions") or {}).items() if isinstance(v, list)},
-            "sdlc_files": sdlc, "always_loaded_chars": always, "always_loaded_tokens": always // 4,
+            "process_files": process, "always_loaded_chars": always, "always_loaded_tokens": always // 4,
         })
     return out
 

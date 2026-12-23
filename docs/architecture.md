@@ -55,10 +55,10 @@ Episode ids (`yymmdd-hhmm-<session prefix>`) are stable across runs, so a report
 | exam-writer, exam-taker, exam-judge | D13 | Whether a changed version really does the job better, see [Exams](#exams) |
 | content-analyst | D15 | Whether a component meets its own definition of good, and which outside findings fit it |
 
-All are read only (`Read`, `Grep`, `Glob`; the scout adds web search and fetch; the domain-scout has only those two, see
-[skill mastery](skill-mastery.md)). If a plugin agent is not yet visible in
-a session, the skill falls back to the built-in `Plan` agent with the agent file as its instructions — never to an agent
-that can write. The domain-scout has no fallback: its missing file access is the point.
+Each agent either reads your files (`Read`, `Grep`, `Glob`) or searches the web (scout, domain-scout: `WebSearch`,
+`WebFetch`), never both, and none can write. If a plugin agent is not yet visible in a session, the skill falls back to the
+built-in `Plan` agent with the agent file as its instructions. The scouts, the content-analyst and the exam agents have no
+fallback: what they cannot do is the point.
 
 ## The ledger
 
@@ -80,7 +80,11 @@ exams, and the draft replaces the installed component only if it wins. `bench.py
 tasks, reads the answers from the agents' own logs, runs the exact checks, and counts. Three agents do the rest, none
 can write: `exam-writer` (never told what change is planned), `exam-taker` (plays one version on one exam), `exam-judge`
 (marks both answers without knowing which is which). The same bench shows whether a component's text still adds anything
-for the model that runs it. `mastery.py level` turns profile, exams and past rounds into a level and a stopping rule. See [skill mastery](skill-mastery.md#the-exam-bench).
+for the model that runs it. `mastery.py level` turns profile, exams and past rounds into a level and a stopping rule. See
+[skill mastery](skill-mastery.md#the-exam-bench).
+
+Knowledge that several components rest on lives in one pack in the data folder (`packs.py`). Components carry marked
+copies, not links, so none of them depends on this plugin; the knowledge sensor finds copies that are behind.
 
 ## Decision rights
 

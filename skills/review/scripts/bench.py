@@ -25,7 +25,8 @@ BENCH is the folder `start` prints: <run>/bench/<component>-<n>/. The live compo
 What keeps the comparison fair:
   * versions carry random labels; the answers are shown as 1 and 2 in random order, and a second judge gets the
     reverse order, so a preference for the first answer cancels out,
-  * a run that opened the key, the other version, the installed component or the exam file does not count,
+  * a run that opened the key, the other version, the installed component or the exam file does not count, and neither
+    does one that ended in an error,
   * every third exam is held back: its details are never printed, so a second draft cannot be fitted to it.
 """
 import argparse
@@ -51,7 +52,12 @@ def _module(name):
 CFG = _module("config")
 EXAMS = _module("exams")
 PROJECTS = os.path.join(CFG.CLAUDE, "projects")
-SKIP = shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".venv", ".DS_Store")
+SKIP = shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".venv", ".DS_Store",
+                              # secrets are not needed to answer an exam and must not be copied around
+                              ".env", ".env.*", ".netrc", ".npmrc", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*",
+                              "credentials", "credentials.json", "secrets.json", "secrets.y*ml")
+# An exam is answered by reading. A run that did more acted for real, or knows more than the exam gave it.
+ACTS = re.compile(r"^(Bash|PowerShell|Web\w+|Edit|Write|NotebookEdit|Agent|Task|Skill|mcp__.*)$")
 MODELS = ("sonnet", "opus", "haiku", "fable")
 MAX_ATTEMPTS = 2
 
@@ -115,7 +121,7 @@ def copy_version(source, target):
         os.makedirs(target)
         shutil.copy2(source, target)
     else:
-        shutil.copytree(source, target, ignore=SKIP)
+        shutil.copytree(source, target, ignore=SKIP, ignore_dangling_symlinks=True)
 
 
 def model_of(path):
@@ -164,7 +170,7 @@ def texts(content):
 def read_log(path):
     """What one agent was asked, what it used, and its final message (None while it is still working)."""
     asked, uses, cost, seen, models = [], [], 0.0, set(), {}
-    last_id, last_text, last_has_tool, handback = None, [], False, None
+    last_id, last_text, last_has_tool, handback, failed, cwd = None, [], False, None, False, None
     try:
         fh = open(path, encoding="utf-8", errors="replace")
     except OSError:
@@ -180,6 +186,9 @@ def read_log(path):
                 asked += texts(msg.get("content"))
             if rec.get("type") != "assistant":
                 continue
+            # A run that dies (overloaded, usage limit) ends with a made-up message that holds the error text.
+            failed = bool(rec.get("isApiErrorMessage")) or msg.get("model") == "<synthetic>"
+            cwd = rec.get("cwd") or cwd
             if msg.get("id") != last_id or last_id is None:
                 last_id, last_text, last_has_tool = msg.get("id"), [], False
             last_text += texts(msg.get("content"))
@@ -197,8 +206,9 @@ def read_log(path):
                 seen.add(msg.get("id"))
                 cost += (u.get("input_tokens") or 0) + 1.25 * (u.get("cache_creation_input_tokens") or 0) \
                     + 0.1 * (u.get("cache_read_input_tokens") or 0) + 5 * (u.get("output_tokens") or 0)
-    final = handback if handback is not None else (None if last_has_tool else "\n".join(last_text).strip() or None)
-    return {"asked": "\n".join(asked), "uses": uses, "final": final, "cost": int(cost),
+    final = handback if handback is not None else (
+        None if last_has_tool or failed else "\n".join(last_text).strip() or None)
+    return {"asked": "\n".join(asked), "uses": uses, "final": final, "cost": int(cost), "cwd": cwd,
             "model": max(sorted(models), key=lambda m: models[m]) if models else None}
 
 
@@ -210,15 +220,17 @@ def logs_since(iso):
 
 
 def answer_of(token, logs):
-    mine = [l for l in logs if l and token in l["asked"]]
-    done = [l for l in mine if l["final"]]
+    """The newest finished run whose task matches `token` (text, or a compiled pattern)."""
+    asked = (lambda t: token in t) if isinstance(token, str) else token.search
+    done = [l for l in logs if l and l["final"] and asked(l["asked"])]
     return done[0] if done else None
 
 
-def paths_in(tool, inp):
+def paths_in(tool, inp, cwd=None):
     """(absolute path, is a search) for everything a tool call could have opened."""
-    if tool == "Bash":
-        return [(p, True) for p in re.findall(r"[~/][^\s'\"|;&<>()]+", inp.get("command", ""))]
+    if tool in ("Grep", "Glob") and not inp.get("path") and not str(inp.get("pattern", "") if tool == "Glob" else "").startswith(
+            ("/", "~")):
+        return [(cwd, True)] if cwd else []   # without a path it searches the working folder
     out = [(inp[k], tool in ("Grep", "Glob")) for k in ("file_path", "path") if inp.get(k)]
     if tool == "Glob" and str(inp.get("pattern", "")).startswith(("/", "~")):
         out.append((re.split(r"[*?\[{]", inp["pattern"])[0] or "/", True))
@@ -233,16 +245,20 @@ def foul(log, bench_dir, allowed, live):
     """Why this run does not count, or None. `allowed`: the only parts of the bench this agent may open."""
     real = lambda p: os.path.realpath(os.path.expanduser(p))
     bench_dir, live, exams = real(bench_dir), real(live), real(EXAMS.FILE)
-    allowed = [real(p) for p in allowed]
+    allowed, data = [real(p) for p in allowed], real(CFG.data_dir())
     for tool, inp in log["uses"]:
-        for p, search in paths_in(tool, inp):
-            p = real(p)
+        if ACTS.match(tool or ""):
+            return "used %s, which an exam does not allow" % tool
+        for p, search in paths_in(tool, inp, log.get("cwd")):
+            p = real(os.path.join(log.get("cwd") or "/", os.path.expanduser(p)))
             if inside(p, live) or (search and inside(live, p)):
                 return "opened the installed component"
             if p == exams or (search and inside(exams, p)):
                 return "opened the exam file"
             if (inside(p, bench_dir) and not any(inside(p, a) for a in allowed)) or (search and inside(bench_dir, p)):
                 return "opened other parts of the bench"
+            if (inside(p, data) and not any(inside(p, a) for a in allowed)) or (search and inside(data, p)):
+                return "opened other data of the review"   # the drafted exams lie in the run folder
     return None
 
 
@@ -264,6 +280,14 @@ def bench_exams(component):
     return [x for x in EXAMS.load()["exams"] if x.get("skill") == component and x.get("mode") == "bench"]
 
 
+def exams_of(b):
+    out = {x["id"]: x for x in bench_exams(b["component"])}
+    gone = [x for x in b["exams"] if x not in out]
+    if gone:
+        sys.exit("exam %s was retired or replaced since this bench began: start a new one" % ", ".join(gone))
+    return out
+
+
 def pick(exams, limit):
     """At most `limit` exams with the held-back share kept: guards first, then those the installed version has not
     passed yet, because one that every version passes cannot tell two versions apart."""
@@ -278,8 +302,10 @@ BARE = "\n---\n\nDo what the request asks, as well as you can.\n"
 
 def make(component, run_dir, rule, rec, attempt=1, draft=None, bare=False):
     kind, main_file = locate(component)
+    run_dir = CFG.run_folder(run_dir)
     live = os.path.realpath(os.path.dirname(main_file) if kind == "skill" else main_file)
-    exams = pick(bench_exams(component), settings()["max_cases"])
+    every = bench_exams(component)
+    exams = pick(every, settings()["max_cases"])
     if len(exams) < settings()["min_cases"]:
         sys.exit("%s has %d exams for the bench, at least %d are needed (exam-writer drafts them)" % (
             component, len(exams), settings()["min_cases"]))
@@ -287,7 +313,8 @@ def make(component, run_dir, rule, rec, attempt=1, draft=None, bare=False):
     while os.path.exists(os.path.join(run_dir, "bench", "%s-%d" % (CFG.safe_name(component), n))):
         n += 1
     b = {"dir": os.path.abspath(os.path.join(run_dir, "bench", "%s-%d" % (CFG.safe_name(component), n))),
-         "component": component, "kind": kind, "main": os.path.basename(main_file), "rule": rule, "rec": rec,
+         "component": component, "kind": kind, "main": "SKILL.md" if kind == "skill" else os.path.basename(live),
+         "rule": rule, "rec": rec, "exam_set": sorted(x["id"] for x in every),
          "attempt": attempt, "live": live, "live_digest": digest(files_of(live)), "exams": [x["id"] for x in exams],
          "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
          "labels": {"old": new_id("v"), "new": new_id("v")}, "reps": 0, "tasks": [], "judges": []}
@@ -295,7 +322,9 @@ def make(component, run_dir, rule, rec, attempt=1, draft=None, bare=False):
     if bare:
         b.update(bare=True, rule="not-worse")
         with open(main_file, encoding="utf-8", errors="replace") as fh:
-            write(os.path.join(version_dir(b, "new"), b["main"]), fh.read().split("\n---", 1)[0] + BARE)
+            text = fh.read()
+        head = text.split("\n---", 1)[0] if text.startswith("---") else "---\nname: %s" % component.split(":")[-1]
+        write(os.path.join(version_dir(b, "new"), b["main"]), head + BARE)
         save_bench(b)
         print("bench: %s\nopponent: the component without its text\nexams: %d" % (b["dir"], len(exams)))
         return
@@ -308,7 +337,8 @@ def make(component, run_dir, rule, rec, attempt=1, draft=None, bare=False):
 def cmd_exams(a):
     """The writer's brief holds the line `exam set: COMPONENT`, which is how its log is found."""
     day_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
-    log = answer_of("exam set: " + a.component, logs_since(day_ago.isoformat(timespec="seconds")))
+    line = re.compile(r"^\W*exam set:\s*%s\W*$" % re.escape(a.component), re.M)   # `demo` is not `demo-skill`
+    log = answer_of(line, logs_since(day_ago.isoformat(timespec="seconds")))
     if not log:
         sys.exit("no finished exam-writer for %s in the last day" % a.component)
     reply = json_in(log["final"])
@@ -318,11 +348,13 @@ def cmd_exams(a):
     if not isinstance(reply, list) or not all(isinstance(x, dict) for x in reply):
         sys.exit("the reply of the exam-writer is not a list of exams")
     for x in reply:
+        x.pop("id", None)
         x.update(skill=a.component, mode="bench")
-    path = os.path.join(a.run_dir, "exams-%s.json" % CFG.safe_name(a.component))
+    path = os.path.join(CFG.run_folder(a.run_dir), "exams-%s.json" % CFG.safe_name(a.component))
     write(path, reply)
     for x in reply:
-        print("- %s%s: %s" % (x.get("title"), " (guard)" if x.get("must") else "", x.get("expected")))
+        print("- %s%s%s: %s" % (x.get("title"), " (guard)" if x.get("must") else "",
+                                " (replaces %s)" % x["replaces"] if x.get("replaces") else "", x.get("expected")))
     print("written: %s" % path)
 
 
@@ -337,8 +369,12 @@ def cmd_revise(a):
         sys.exit("a second draft is for a bench that ended in drop or no-gain")
     if b["attempt"] >= MAX_ATTEMPTS:
         sys.exit("this was already the second draft: more tries would only fit the change to the exams")
+    if b.get("revised"):
+        sys.exit("the second draft of this bench already exists; there is no third")
     make(b["component"], os.path.dirname(os.path.dirname(b["dir"])), a.rule or b["rule"], b["rec"], b["attempt"] + 1,
          version_dir(b, "new"))
+    b["revised"] = True
+    save_bench(b)
 
 
 TASK = """# Exam {id}
@@ -356,10 +392,12 @@ Do the work the request asks for and reply with the component's own final result
 
 def write_tasks(b):
     b["reps"] += 1
-    exams = {x["id"]: x for x in bench_exams(b["component"])}
+    exams = exams_of(b)
     fresh = []
     for xid in b["exams"]:
-        x = exams.get(xid) or sys.exit("exam %s is gone" % xid)
+        x = exams[xid]
+        if not EXAMS.ID.match(xid):
+            sys.exit("exam id %r cannot be a folder name" % xid)
         case = os.path.join(b["dir"], "cases", xid)
         write(os.path.join(case, "input.md"), x["input"])
         names = []
@@ -390,6 +428,9 @@ def cmd_tasks(a):
     changed = changed_files(b)
     if not changed:
         sys.exit("the draft is still identical to the current version")
+    if b["kind"] == "agent" and changed != [b["main"]]:
+        sys.exit("an installed agent is one file: put what it needs into %s and remove %s from the draft" % (
+            b["main"], ", ".join(f for f in changed if f != b["main"])))
     if not b.get("bare"):
         print("changed in the draft: %s · text %d -> %d words" % (
             ", ".join(changed), len(text_of(b, "old").split()), len(text_of(b, "new").split())))
@@ -406,6 +447,8 @@ def cmd_again(a):
     b = open_bench(a.bench)
     if load(os.path.join(b["dir"], "result.json"), {}).get("verdict") != "again":
         sys.exit("a repetition is only for the verdict `again`")
+    if b["reps"] != 1:
+        sys.exit("the repetition has already begun; there is no third time")
     write_tasks(b)
 
 
@@ -424,7 +467,12 @@ def exact(check, answer):
         return not re.search(value, answer, re.I | re.M)
     if kind == "max_words":
         return len(answer.split()) <= int(value)
-    return json_in(answer) is not None   # valid_json
+    fenced = re.search(r"```\w*[ \t]*\n(.*?)\n[ \t]*```", answer, re.S)   # valid_json: the block, or the whole answer
+    try:
+        json.loads(fenced.group(1) if fenced else answer)
+        return True
+    except ValueError:
+        return False
 
 
 def json_in(text):
@@ -465,11 +513,16 @@ SHEET = """# Sheet {id}
 """
 
 
+def shown(answer):
+    """An answer as it goes on a sheet: it cannot close its own frame and pretend to be the other one."""
+    return re.sub(r"<(/?)(answer-\d)", r"<\1 \2", answer)
+
+
 def cmd_pairs(a):
     b = open_bench(a.bench)
     if any(j["rep"] == b["reps"] for j in b["judges"]):
         sys.exit("the sheets of this repetition are already written")
-    exams = {x["id"]: x for x in bench_exams(b["component"])}
+    exams = exams_of(b)
     logs, waiting = logs_since(b["created"]), []
     for t in b["tasks"]:
         if t.get("answer") is not None or t.get("void"):
@@ -503,10 +556,12 @@ def cmd_pairs(a):
             sid = new_id("s")
             j["sheets"].append({"id": sid, "exam": s["exam"], "first": first, "criteria": len(x["criteria"])})
             write(os.path.join(b["dir"], "sheets", j["id"], sid + ".md"), SHEET.format(
-                id=sid, input=x["input"], expected=x.get("expected") or "(not given)", first=pair[first], second=pair[second],
+                id=sid, input=x["input"], expected=x.get("expected") or "(not given)", first=shown(pair[first]),
+                second=shown(pair[second]),
                 material="".join("\n### %s\n\n%s\n" % (m["name"], m["text"]) for m in x.get("material") or []),
                 criteria="\n".join("%d. %s" % (i + 1, c) for i, c in enumerate(x["criteria"]))))
         b["judges"].append(j)
+    b["paired"] = b["reps"]
     save_bench(b)
     void = [t for t in b["tasks"] if t.get("void")]
     if void:
@@ -586,9 +641,10 @@ def decide(cases, rule, reps, cfg):
     return "no-gain", "the draft does not score higher"
 
 
-def decide_bare(cases, verdict, reps, cfg):
-    """The same question for `--bare`, where the "draft" is the component without its text."""
-    better = decide([dict(c, must=False) for c in cases], "better", reps, cfg)[0] == "keep"
+def decide_bare(cases, verdict, cfg):
+    """The same question for `--bare`, where the "draft" is the component without its text. The first verdict has settled
+    whether a repetition is needed, so here the numbers are taken as final."""
+    better = decide([dict(c, must=False) for c in cases], "better", 2, cfg)[0] == "keep"
     if verdict == "keep":
         return ("in-the-way", "without its text the answers are better") if better else \
             ("adds-nothing", "without its text the answers are not worse")
@@ -599,7 +655,9 @@ def decide_bare(cases, verdict, reps, cfg):
 
 def cmd_verdict(a):
     b = open_bench(a.bench)
-    exams = {x["id"]: x for x in bench_exams(b["component"])}
+    exams = exams_of(b)
+    if not b["reps"] or b.get("paired") != b["reps"]:
+        sys.exit("the answers of this repetition are not collected yet: bench.py pairs %s" % b["dir"])
     logs = logs_since(b["created"])
     for j in b["judges"]:
         if j.get("marks"):
@@ -618,7 +676,7 @@ def cmd_verdict(a):
              for x in b["exams"] if x in pts]
     verdict, reason = decide(cases, b["rule"], b["reps"], settings())
     if b.get("bare") and verdict in ("keep", "drop"):
-        verdict, reason = decide_bare(cases, verdict, b["reps"], settings())
+        verdict, reason = decide_bare(cases, verdict, settings())
     diffs = [mean(c["new"]) - mean(c["old"]) for c in cases]
     ran = {s: [t for t in b["tasks"] if t["side"] == s and t.get("answer")] for s in ("old", "new")}
     ratio = lambda f: round(mean(map(f, ran["new"])) / (mean(map(f, ran["old"])) or 1), 2) if all(ran.values()) else None
@@ -631,7 +689,7 @@ def cmd_verdict(a):
               "length_ratio": ratio(lambda t: len(t["answer"].split())), "cost_ratio": ratio(lambda t: t["cost"]),
               "bare": bool(b.get("bare")), "models": sorted({t["ran_on"] for t in b["tasks"] if t.get("ran_on")}),
               "words": [len(text_of(b, s).split()) for s in ("old", "new")],
-              "changed": changed_files(b), "live_changed": digest(files_of(b["live"])) != b["live_digest"], "cases": cases}
+              "exam_set": b.get("exam_set"), "changed": changed_files(b), "live_changed": digest(files_of(b["live"])) != b["live_digest"], "cases": cases}
     write(os.path.join(b["dir"], "result.json"), result)
     if verdict not in ("again", "too-few") and before.get("verdict") != verdict:
         record(b, cases, verdict)

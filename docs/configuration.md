@@ -28,6 +28,9 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `mastery.ceiling` | 0.95 | From this exam score (0-1) on, harder exams are asked for before upkeep is granted |
 | `mastery.allowed_terms` | `[]` | General words the leak check mistakes for a name from your machine (a project folder called `payments`) |
 | `mastery.community_hosts`, `mastery.preprint_hosts` | (built-in lists) | Sites whose findings count as community posts or preprints, whatever the agent says. A list replaces the default list |
+| `mastery.standard_hosts` | (built-in list) | Sites of standards bodies. Only they, the registry's sources and the sources in a profile can make an update "required". Add those of your field |
+| `mastery.workspace_hosts` | (built-in list) | Sites that hold company content (wikis, shared documents). Their addresses never go to the web agent |
+| `packs.max_words` | 800 | Longest text of a shared knowledge pack. It holds what changes a decision, not the whole standard |
 | `exams.max_cases` | 6 | Exams per bench. A bench starts two agent runs per exam plus two judges |
 | `exams.min_cases` | 4 | With fewer comparable exams nothing counts as proven |
 | `exams.min_gain` | 0.05 | How much higher (0-1) a draft must score to count as better; below twice this, the bench runs once more |
@@ -86,6 +89,7 @@ never edits it.
   exams.json             replayable cases that guard skill changes
   state.json             what period was last reviewed
   mastery/<component>.json   the profiles you confirmed: job, what good looks like, search terms, knowledge, past rounds
+  knowledge/<topic>.md   shared knowledge packs; knowledge/previous/ keeps the editions they replaced
   runs/<yyyymmdd-hhmmss>/
     summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json
     episodes/<skill>.json   short summaries of each run of a skill (deleted after retention_days)

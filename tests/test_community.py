@@ -14,7 +14,7 @@ import fakehome
 
 HOME_PATH = re.compile(r"/(?:Users|home)/([A-Za-z][\w.-]*)/")
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
-PUBLIC_MAIL = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|invalid|anthropic\.com)$")
+PUBLIC_MAIL = re.compile(r"(?:^|\.)(?:example(?:\.(?:com|org|net))?|invalid|anthropic\.com)$")
 # Names that are public in their own right, so finding them here says nothing about whose machine this is.
 PUBLIC_NAMES = {"skill-creator", "code-review", "security-review", "claude-api", "plugin-authoring"}
 
@@ -56,6 +56,13 @@ class CommunityTest(unittest.TestCase):
         hits = ["%s: ...@%s" % (p, m.group(1)) for p, t in self.texts for m in EMAIL.finditer(t)
                 if not PUBLIC_MAIL.search(m.group(1))]
         self.assertFalse(hits)
+
+    def test_no_names_in_recent_commit_messages(self):
+        log = subprocess.run(["git", "log", "-50", "--format=%B"], cwd=fakehome.ROOT, capture_output=True, text=True).stdout
+        self.assertFalse(HOME_PATH.findall(log))
+        self.assertFalse([m for m in EMAIL.findall(log) if not PUBLIC_MAIL.search(m)])
+        self.assertFalse([n for n in local_names() if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(n), log)],
+                         "a commit message names a component of your own toolbox")
 
     def test_no_names_from_this_machine(self):
         hits = ["%s names '%s'" % (p, n) for n in local_names() for p, t in self.texts

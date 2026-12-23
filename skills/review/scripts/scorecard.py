@@ -102,6 +102,12 @@ def main():
             "; ".join(x for x in (", ".join("%s %d" % kv for kv in worst)[:160],
                                   "registry: %d to re-check" % due if due else "") if x))
 
+    shared = kn.get("shared") or {}
+    if shared.get("packs"):
+        behind = shared["outdated"] + shared["edited"]
+        row(rows, "shared_outdated", "Copies of shared knowledge behind their pack or changed by hand", behind, "0",
+            behind == 0, "%d pack(s) in %d copies" % (shared["packs"], len(shared["copies"])))
+
     profiles = [p for p in (load(f) for f in glob.glob(os.path.join(DATA, "mastery", "*.json"))) if p.get("component")]
     if profiles:
         spec = _ilu.spec_from_file_location("tr_mastery", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mastery.py"))

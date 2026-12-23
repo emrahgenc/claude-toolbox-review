@@ -13,6 +13,9 @@ current versions can. Checks, all local and read-only (no model, no network):
   * registry   - entries not checked for longer than budgets knowledge.registry_max_age_days (WARN); the scout
                  re-checks them from their source.
   * mentions   - standards named without a version, per component (INFO): the start of a knowledge inventory.
+  * shared     - copies of shared knowledge packs (packs.py) that are behind their pack or were changed by hand (WARN),
+                 packs behind the registry or not checked for too long (WARN), components that cite the standard of a
+                 pack and have no copy of it (INFO).
 
 Registry: defaults/standards.json overlaid key by key with ~/.claude/toolbox-review/standards.json.
 Usage: knowledge.py [--run-dir DIR] [--today YYYY-MM-DD]
@@ -28,6 +31,10 @@ import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("tr_config", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py"))
 CFG = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(CFG)
+
+_spec = _ilu.spec_from_file_location("tr_packs", os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs.py"))
+PACKS = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(PACKS)
 
 HOME = os.path.expanduser("~")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".claude-plugin"}
@@ -88,8 +95,8 @@ class Codes(object):
         self.version = re.compile(std["version"], re.I) if std.get("version") else None
         self.cats = c["categories"]
         self.editions = sorted({e for cat in self.cats.values() for e in cat.get("codes", {})}, key=vkey)
-        self.words = {k: [re.compile(r"(?<!\w)" + re.escape(w.lower())) for w in cat.get("words", [])]
-                      for k, cat in self.cats.items()}
+        self.words = {k: re.compile(r"(?<!\w)(?:%s)" % "|".join(re.escape(w.lower()) for w in cat["words"]))
+                      for k, cat in self.cats.items() if cat.get("words")}
 
     def title(self, code, edition):
         for cat in self.cats.values():
@@ -102,7 +109,7 @@ class Codes(object):
 
     def categories_in(self, text):
         low = text.lower()
-        return [k for k, ws in self.words.items() if any(w.search(low) for w in ws)]
+        return [k for k, words in self.words.items() if words.search(low)]
 
     def edition_in_context(self, lines, i):
         if not self.version:
@@ -176,6 +183,9 @@ def scan(reg, max_age, today):
             checks.append({"area": "registry", "name": sid, "status": "WARN", "reason": "entry unusable: %s" % e})
     seen = set()
     unversioned = {}
+    shared = {}
+    for c in PACKS.copies():
+        shared.setdefault(os.path.realpath(c["file"]), []).append(c)
     for comp, kind, path in texts():
         real = os.path.realpath(path)
         if real in seen:
@@ -188,10 +198,15 @@ def scan(reg, max_age, today):
             for sid, (mention, version, codes) in compiled.items():
                 s = reg[sid]
 
-                def hit(status, std_id, found, reason, _comp=comp, _path=path, _i=i, _s=s):
-                    checks.append({"area": "references", "name": _comp, "status": status, "reason": reason,
+                def hit(status, std_id, found, reason, _comp=comp, _path=path, _i=i, _s=s, _real=real, _mention=mention):
+                    copy = next((c for c in shared.get(_real, []) if c["first_line"] <= _i + 1 <= c["last_line"]), {})
+                    if copy and _mention.search(copy["about"]) and vcmp(copy["edition"], _s["current"]) == 0:
+                        return   # a copy of the current edition may say what the old one was
+                    pack = copy.get("topic")
+                    checks.append({"area": "references", "name": _comp, "status": status, "reason": reason + (
+                                       " - in its copy of the shared pack '%s': correct the pack" % pack if pack else ""),
                                    "component": _comp, "file": short(_path), "line": _i + 1, "standard": std_id,
-                                   "found": found, "current": _s["current"]})
+                                   "found": found, "current": _s["current"], "pack": pack})
                     if status in ("FAIL", "WARN"):
                         comps[_comp]["stale"] += 1
 
@@ -256,6 +271,9 @@ def main():
     reg = CFG.standards()
     max_age = int(CFG.budgets().get("knowledge", {}).get("registry_max_age_days", 180))
     checks, comps, due = scan(reg, max_age, today)
+    more, packs_due, shared = PACKS.survey(reg, comps, max_age, today)
+    checks += [dict(r, file=short(r["file"])) if r.get("file") else r for r in more]
+    due += packs_due
     order = {"FAIL": 0, "WARN": 1, "INFO": 2, "OK": 3}
     checks.sort(key=lambda r: (order[r["status"]], r["area"], r["name"], r.get("file", ""), r.get("line", 0)))
     counts = {k: len([r for r in checks if r["status"] == k]) for k in order}
@@ -263,6 +281,10 @@ def main():
     print("knowledge: %d FAIL, %d WARN, %d INFO, %d OK · %d outdated reference(s) in %d file(s) · registry %d "
           "standard(s), %d due for a re-check" % (counts["FAIL"], counts["WARN"], counts["INFO"], counts["OK"], stale,
                                                   sum(v["files"] for v in comps.values()), len(reg), len(due)))
+    if shared["packs"] or shared["candidates"]:
+        print("shared knowledge: %d pack(s), %d cop%s, %d outdated, %d edited · %d topic(s) cited by several components "
+              "without a pack" % (shared["packs"], len(shared["copies"]), "y" if len(shared["copies"]) == 1 else "ies",
+                                  shared["outdated"], shared["edited"], len(shared["candidates"])))
     for r in checks:
         if r["status"] in ("FAIL", "WARN"):
             where = "%s:%s" % (r["file"], r["line"]) if r.get("file") else r["name"]
@@ -270,7 +292,7 @@ def main():
     if a.run_dir:
         out = {"counts": counts, "stale_references": stale, "registry": {"standards": len(reg), "max_age_days": max_age,
                                                                           "due": due},
-               "components": comps, "checks": checks}
+               "components": comps, "shared": shared, "checks": checks}
         path = os.path.join(a.run_dir, "knowledge.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(out, fh, ensure_ascii=False, indent=2)

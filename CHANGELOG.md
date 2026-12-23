@@ -16,8 +16,23 @@
 - Slimming: `bench.py start --bare` lets a component compete against itself without its text (earns its place, adds
   nothing, in the way, mixed). `mastery.py due` says when a component runs on a model it was never measured on. Safety,
   approval and privacy lines that a draft loses are listed and need your word.
+- Shared knowledge packs (`packs.py`): facts of a standard or method that several components rest on are kept once in the
+  data folder; components carry a marked copy that works without this plugin. The knowledge sensor lists candidates and
+  copies that are outdated or were changed by hand. New scorecard row, metric `knowledge:shared_outdated[:<topic>]`,
+  setting `packs.max_words`.
+- Exams can be corrected when the standard behind them changes (`"replaces"` in `exams.py add`) and retired
+  (`exams.py retire`). An exam file can no longer choose its own ids.
+- The source gate accepts an update as "required" only from sites known as the owner of a standard
+  (`mastery.standard_hosts`, the registry, the profile), whatever the agent claims.
+- **Changed:** the `scout` agent has no file access any more, and both web agents start without your CLAUDE.md files
+  (`omitClaudeMd`, Claude Code 2.1.271 or later). A test keeps every agent either on the web or on your files.
+- **Changed:** `--run-dir` also takes a run id and refuses folders outside the data folder (exam bench, mastery, packs).
+  Retention covers everything that may quote your work: also `findings/`, `shared/`, `knowledge.json` and the drafts of
+  exams, profiles and look-ups.
+- **Changed:** `inventory.json` → `team_repos` counts files under your own `process_paths` (`process_files`) instead of the
+  folder of one particular process template.
 - `tests/test_community.py` keeps home paths, private mail addresses and names from a contributor's own toolbox out of
-  the repository; the rule is in CLAUDE.md.
+  the repository and its recent commit messages; the rule is in CLAUDE.md.
 - Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a
   registry of current versions (`defaults/standards.json`, overridable in the data folder): an older version, an OWASP
   Top 10 code used with its 2021 category (A03 was injection; in 2025 it is software supply chain failures), or a bare

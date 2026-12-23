@@ -7,7 +7,7 @@ every repository Claude Code has been used in (keys of ~/.claude.json "projects"
 repository) plus config team_repos, across all refs, merges excluded, de-duplicated by hash.
 
 GitLab's squash/merge commits are excluded (they drop the Co-Authored-By trailer and would count as non-AI), as are
-files under config process_paths (process records such as .sdlc/). Per repository and in total:
+files under config process_paths (process records such as docs/decisions/). Per repository and in total:
   * commits, AI commits (the value of a Co-Authored-By trailer matches config ai_trailer_pattern), AI share
     by commits and by changed product lines;
   * post-merge fixes (needs forge.json from the same run, so run forge_sensor.py first): merged MRs whose ticket got

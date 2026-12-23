@@ -28,9 +28,18 @@
     "ceiling": 0.95,
     "allowed_terms": [],
     "community_hosts": ["medium.com", "dev.to", "substack.com", "linkedin.com", "reddit.com", "x.com", "twitter.com",
-                        "news.ycombinator.com", "stackoverflow.com", "quora.com", "hashnode.dev", "youtube.com"],
-    "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "researchgate.net"]
+                        "news.ycombinator.com", "stackoverflow.com", "stackexchange.com", "quora.com", "hashnode.dev",
+                        "youtube.com", "gist.github.com", "wordpress.com", "blogspot.com", "facebook.com"],
+    "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "medrxiv.org", "osf.io", "researchgate.net"],
+    "standard_hosts": ["iso.org", "iec.ch", "ieee.org", "w3.org", "whatwg.org", "ietf.org", "rfc-editor.org", "itu.int",
+                       "nist.gov", "owasp.org", "mitre.org", "first.org", "cisecurity.org", "pcisecuritystandards.org",
+                       "ecma-international.org", "etsi.org", "ansi.org", "astm.org", "oasis-open.org", "omg.org",
+                       "unicode.org", "opengroup.org", "europa.eu", "who.int", "ifrs.org", "ilo.org", "un.org"],
+    "workspace_hosts": ["atlassian.net", "docs.google.com", "drive.google.com", "sharepoint.com", "onedrive.live.com",
+                        "notion.so", "notion.site", "slack.com", "asana.com", "linear.app", "monday.com", "clickup.com",
+                        "trello.com", "airtable.com", "miro.com", "figma.com", "dropbox.com", "box.com", "zendesk.com"]
   },
+  "packs": { "max_words": 800 },
   "exams": {
     "max_cases": 6,
     "min_cases": 4,

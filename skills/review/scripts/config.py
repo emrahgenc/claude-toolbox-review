@@ -13,6 +13,8 @@ Scripts run with `python3 -I`, which does not put their own folder on sys.path; 
 import glob
 import json
 import os
+import re
+import sys
 
 HOME = os.path.expanduser("~")
 CLAUDE = os.path.join(HOME, ".claude")
@@ -126,6 +128,17 @@ def personal_agents(cfg=None):
         for p in sorted(glob.glob(os.path.join(d, "agents", "*.md"))):
             found["%s:%s" % (name, os.path.basename(p)[:-3])] = p
     return found
+
+
+def run_folder(run):
+    """The folder of a run, given as its folder or its id. Anything outside the data folder is refused, so nothing that
+    belongs to a run (copies of components, exams) ends up in a project."""
+    data = os.path.realpath(data_dir())
+    if re.match(r"^[\w-]+$", run) and os.path.isdir(os.path.join(data, "runs", run)):
+        return os.path.join(data, "runs", run)
+    if not (os.path.realpath(run) + "/").startswith(data + "/"):
+        sys.exit("--run-dir: %s is outside the data folder (%s)" % (run, data))
+    return run
 
 
 def safe_name(skill):

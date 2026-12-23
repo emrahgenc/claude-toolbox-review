@@ -10,12 +10,15 @@ An exam with "mode": "bench" is self-contained: bench.py lets two versions of th
 material [{name, text}] (files the request refers to), checks [{type, value}] (decided without a model: contains, any_of,
 not_contains, regex, not_regex, max_words, valid_json) and must (true: losing this is never acceptable). `add` checks
 such exams and holds back every third one of a component; `list` and `for-skill` do not show what those contain.
+An exam whose truth became wrong (a standard has a new edition) is replaced: the new one carries "replaces": "<id>", takes
+its place in the held-back split and gets an id of its own. Retired and replaced exams move to "retired" in the file.
 
   exams.py list [--skill S]                 one line per exam with its last result
   exams.py show ID                          everything about one exam, including how to run it
   exams.py for-skill S                      the runnable exams of a skill, as commands (used before/after a change)
   exams.py record ID pass|fail|partial --commit SHA [--note TEXT]
-  exams.py add --file exams.json            add exams (ids assigned if missing)
+  exams.py add --file exams.json            add exams (ids assigned if missing), replacing those named in "replaces"
+  exams.py retire ID --reason TEXT          take an exam out of use
 
 Exams never write to GitLab or any other system: an exam that cannot run read-only stays runnable=false until the
 skill has a dry-run path; it is still useful as a written expectation for review.
@@ -81,7 +84,7 @@ def bench_problems(x):
         if not str(x.get(k) or "").strip():
             out.append("%s is missing" % k)
     names = [str(m.get("name") or "") if isinstance(m, dict) and m.get("text") else "" for m in x.get("material") or []]
-    if any(not n or n != os.path.basename(n) or n == "input.md" for n in names) or len(set(names)) != len(names):
+    if any(not n or n != os.path.basename(n) or n in (".", "..", "input.md") for n in names) or len(set(names)) != len(names):
         out.append("material: every entry needs a text and its own plain file name (not input.md)")
     criteria = x.get("criteria") or []
     if not all(isinstance(c, str) and c.strip() for c in criteria):
@@ -89,10 +92,13 @@ def bench_problems(x):
     for c in x.get("checks") or []:
         kind, value = (c.get("type"), c.get("value")) if isinstance(c, dict) else (None, None)
         ok = kind in CHECKS and (kind == "valid_json" or bool(value))
+        plain = lambda v: isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip() != ""
+        if ok and kind in ("contains", "not_contains"):
+            ok = plain(value)
         if ok and kind == "any_of":
-            ok = isinstance(value, list)
+            ok = isinstance(value, list) and all(plain(v) for v in value)
         if ok and kind == "max_words":
-            ok = isinstance(value, int)
+            ok = isinstance(value, int) and not isinstance(value, bool)
         if ok and kind in ("regex", "not_regex"):
             try:
                 re.compile(value)
@@ -103,6 +109,41 @@ def bench_problems(x):
     if len(criteria) + len(x.get("checks") or []) < 2:
         out.append("at least two checks or criteria are needed")
     return out
+
+
+ID = re.compile(r"^[A-Za-z0-9][\w-]*$")   # ids become folder names
+
+
+def number(xid):
+    m = re.match(r"^X(\d+)$", str(xid))
+    return int(m.group(1)) if m else 0
+
+
+def add_problems(new, db):
+    """Why these exams cannot be added, one line per exam."""
+    out, used = [], {x["id"] for x in db["exams"] + db.get("retired", [])}
+    current = {x["id"]: x for x in db["exams"]}
+    for i, x in enumerate(new):
+        p = bench_problems(x) if x.get("mode") == "bench" else []
+        if x.get("id") is not None and x.get("mode") != "bench":   # a bench exam always gets its id here
+            if not ID.match(str(x["id"])):
+                p.append("id: letters, digits, hyphens")
+            elif x["id"] in used:
+                p.append("id: %s is taken; leave it out to get a new one" % x["id"])
+            used.add(x["id"])
+        old = x.get("replaces")
+        if old and (old not in current or current[old].get("skill") != x.get("skill")):
+            p.append("replaces: there is no exam %s of %s" % (old, x.get("skill")))
+        if p:
+            out.append("%s: %s" % (x.get("title") or "exam %d" % (i + 1), "; ".join(p)))
+    return out
+
+
+def retire(db, xid, reason):
+    x = find(db, xid)
+    db["exams"].remove(x)
+    db.setdefault("retired", []).append(dict(x, retired=dt.date.today().isoformat(), reason=reason))
+    return x
 
 
 def last(x):
@@ -122,11 +163,12 @@ def main():
     p = sub.add_parser("record"); p.add_argument("id"); p.add_argument("result", choices=("pass", "fail", "partial"))
     p.add_argument("--commit", required=True); p.add_argument("--note", default="")
     p = sub.add_parser("add"); p.add_argument("--file", required=True)
+    p = sub.add_parser("retire"); p.add_argument("id"); p.add_argument("--reason", required=True)
     a = ap.parse_args()
     if not a.cmd:
         ap.print_help()
         return
-    if a.cmd in ("record", "add"):
+    if a.cmd in ("record", "add", "retire"):
         held = lock()  # noqa: F841
     db = load()
 
@@ -163,24 +205,36 @@ def main():
         print("%s %s @%s" % (a.id, a.result, a.commit[:8]))
     elif a.cmd == "add":
         new = json.load(open(a.file, encoding="utf-8"))
-        bad = ["%s: %s" % (x.get("title") or "exam %d" % (i + 1), "; ".join(p)) for i, x in enumerate(new)
-               for p in [bench_problems(x) if x.get("mode") == "bench" else []] if p]
+        if not isinstance(new, list) or not all(isinstance(x, dict) for x in new):
+            sys.exit("expected a JSON list of exams in %s" % a.file)
+        bad = add_problems(new, db)
         if bad:
             sys.exit("nothing added:\n  " + "\n  ".join(bad))
-        n = len(db["exams"])
+        for x in new:
+            if x.get("mode") == "bench":   # nothing of its own record comes from the file
+                for k in ("id", "runs", "created", "split"):
+                    x.pop(k, None)
+        n = max([number(x["id"]) for x in db["exams"] + db.get("retired", []) + new if x.get("id")] or [0])
         ids = []
         for x in new:
-            n += 1
-            x.setdefault("id", "X%02d" % n)
+            if x.get("id") is None:
+                n += 1
+                x["id"] = "X%02d" % n
             x.setdefault("runs", [])
             x.setdefault("created", dt.date.today().isoformat())
+            old = retire(db, x["replaces"], "replaced by %s" % x["id"]) if x.get("replaces") else {}
             if x.get("mode") == "bench":
                 before = [y for y in db["exams"] if y["skill"] == x["skill"] and y.get("mode") == "bench"]
-                x["split"] = "held_back" if len(before) % 3 == 2 else "practice"
+                held_back = len([y for y in before if y.get("split") == "held_back"])
+                x["split"] = old.get("split") or ("held_back" if held_back < (len(before) + 1) // 3 else "practice")
             db["exams"].append(x)
             ids.append(x["id"])
         save(db)
         print(" ".join(ids))
+    elif a.cmd == "retire":
+        retire(db, a.id, a.reason)
+        save(db)
+        print("%s retired" % a.id)
 
 
 if __name__ == "__main__":

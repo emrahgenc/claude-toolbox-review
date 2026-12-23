@@ -11,14 +11,20 @@ standards, research and practice of the field the component works in.
 
 ## `mastery` or `mastery <component>`
 
-**1 · Pick.** With a name: use it. Without: run a collection if there is no run from the last 7 days (SKILL.md step 1:
-`collect_episodes.py`, `inventory.py`, `knowledge.py`), then `python3 -I $S/mastery.py candidates`. Offer up to four in one
-`AskUserQuestion` (multi-select): used most, with a job that has a body of knowledge outside this machine. A component that
-only automates a private procedure gains nothing here; say so if the user names one, and let them decide. At most
-`mastery.max_per_round` (config) at a time.
+**1 · Pick.** Always start with a run of its own (three scripts, no model): `collect_episodes.py`, then `inventory.py` and
+`knowledge.py` with its folder, as in SKILL.md step 1. Never write into the run of a report the user may not have decided on
+yet, and do not mark this run as reviewed: its episodes still belong to the next normal round. `<run folder>` below is the
+folder it printed.
 
-**2 · Profile.** If `show <component>` finds a confirmed one, go to step 3. Else read the component's files and its
-episodes and draft:
+Then `python3 -I $S/mastery.py candidates`. Without a name, offer up to four in one `AskUserQuestion` (multi-select): used
+most, with a job that has a body of knowledge outside this machine. A component that only automates a private procedure
+gains nothing here; say so if the user names one, and let them decide. At most `mastery.max_per_round` (config) at a time.
+
+A name that `candidates` does not list belongs to someone else (an installed plugin). Stop there: an update would overwrite
+every change. Say so and offer to write feedback for its author. Never add it to `maintained.plugin_dirs` yourself.
+
+**2 · Profile.** If `show <component>` finds a confirmed one, go to "Where it stands". Else read the component's files and
+its episodes and draft:
 
 ```json
 {"component": "<name as listed>",
@@ -33,48 +39,59 @@ episodes and draft:
 - `good`: 2-6 criteria from what the component promises and what the user corrected; checkable, not "high quality".
 - `domain_terms` are the only words of the profile that reach a search engine. No product, company, repository or
   component names; the script refuses what it recognises, you watch for the rest.
-- `knowledge`: only what the component's text already names. Unknown version or source: leave the field out.
+- `knowledge`: only what the component's text already names. Unknown version: leave the field out. `source` is the public
+  page of whoever owns it; for a standard in the standards registry the script fills it in. An entry without a source is
+  not looked up; `brief` names those, and you tell the user.
 - `cadence_days`: 30 for a field that moves monthly, 90 by default, 365 for settled methods.
 
 Write it to `<run folder>/profile-<component>.json` (`:` as `__`), then `mastery.py save --file …`. If the component has no
 exams for the bench yet, have them written **now**, before anything is looked up: `${CLAUDE_SKILL_DIR}/references/exams.md`,
 section A. Show the user the job, the criteria, the search terms and the exam situations in plain words and ask one
-question: right, or what to change? On a yes `mastery.py confirm <component>`. In a `--scheduled` round never create or
-confirm a profile or exams.
+question: right, or what to change? A line `LOOK:` from `save` goes into that question. On a yes `mastery.py confirm
+<component>`. In a `--scheduled` round never create or confirm a profile or exams.
 
-**Where it stands.** `mastery.py level <component>` prints the level and what comes next; do that first. In `upkeep`, tell
+**Where it stands.** `mastery.py level <component>` prints the level and what comes next. `described`: the exams are
+missing, so have them written first (exams.md, section A), before step 3. In `upkeep`, tell
 the user that recent rounds brought no gain and what would reopen it: a criterion or an exam it does not meet yet (the
 better way), or their wish to go on anyway (`mastery.py reopen <component>`).
 
 **3 · Look up.** `python3 -I $S/mastery.py brief <component>` prints a JSON brief. Start
 `toolbox-review:domain-scout` with **exactly that JSON** and nothing else: no component name, no path, no reason. Several
 components: all in one message. If the agent type is not found, skip this step and say so in the report. Do not replace it:
-its missing file access is what keeps local data off the web.
+its missing file access is what keeps local data off the web. `brief` names knowledge it could not include; tell the user.
 
 Save its JSON list to `<run folder>/scout-<component>.json` and run
 `python3 -I $S/mastery.py gate <component> --file … --run-dir <run folder>`, then `mastery.py scanned <component>`. The gate
-decides what counts, not your impression of a finding.
+decides what counts, not your impression of a finding. When it lowers a `required` because it does not know the site as the
+owner of a standard, ask the user whether it is; on a yes add it to the profile's `knowledge` and run the gate again.
 
 **4 · Judge.** In upkeep only when the gate kept a `required` or `retire` finding. Start
-`toolbox-review:content-analyst` per component: profile path
-(`~/.claude/toolbox-review/mastery/<component>.json`, `:` as `__`), definition file paths, run folder, charter path, report
-language, earlier recommendations (`ledger.py show --component <name> --json`). Not your own reading.
+`toolbox-review:content-analyst` per component, with full paths (`:` in a name is `__` in a file name): the profile
+(`mastery/<component>.json` in the data folder), the definition files, `<run folder>/findings/<component>.json`,
+`<run folder>/episodes/<component>.json` if it exists, `<run folder>/knowledge.json`, the charter; and the report language
+and earlier recommendations (`ledger.py show --component <name> --json`). Not your own reading. No substitute agent here
+either: with findings from the web in its brief it must not have a shell or the web.
 
 **5 · Report and decide.** SKILL.md steps 4 and 5, with `kind` knowledge and `plain_group` knowledge. `plain_effect` says
-what the component will do better, not which framework it gets; the source link goes into the preview. "Needs your choice"
+what the component will do better, not which framework it gets. The preview shows **the exact text that would be added and
+what goes out**, and the source link: this text comes from outside, and the user approves words, not a topic. "Needs your choice"
 becomes a `needs_choice` question. In the report, list `watch` findings and "Does not fit" in one line each.
 
 **6 · Test, then apply.** Put the approved changes of a component into one draft and run the bench
 (`${CLAUDE_SKILL_DIR}/references/exams.md`, section B): `--rule better` for `opportunity` and `gap`, `--rule not-worse` when
 every change in it is `required` or `retire`. Only on `keep` go through SKILL.md step 6. In the draft and after it:
 
-- New knowledge goes into `references/<topic>.md` with a first line naming source, edition and the date checked, and one
-  pointer in the main file saying when to read it. Your own words, never copied passages or code.
+- Knowledge that has a shared pack (`packs.py list`), or that another maintained component needs as well, goes through
+  `${CLAUDE_SKILL_DIR}/references/packs.md` instead of being written into this component alone.
+- Other new knowledge of a skill goes into `references/<topic>.md` with a first line naming source, edition and the date
+  checked, and one pointer in the main file saying when to read it. An agent is one file: write the fact it needs there.
+  Your own words, never copied passages, code or commands.
+- A `required` change whose old state the exams still expect: correct the exams first (exams.md, section A).
 - After applying, update `knowledge` in the profile (`save`, then `confirm`: the user approved this change).
 - Target in the ledger: a number from real use (`skill:<name>:…`), or `knowledge:stale_refs:<component>` with goal 0 when
   the change removed an outdated standard. If none fits, `target_note` with "How to tell it worked" and the exam scores.
 - "How to tell it worked" describes a situation the set lacks: offer it as a new exam for the **next** change
-  (`exams.py add`), never for the one being tested.
+  (`exams.py add`, after step 7), never for the one being tested.
 
 **7 · Close the round.** For each component: `mastery.py round <component> --run-dir <run folder>`. The script works out
 what the round brought from the benches, findings and ledger entries; do not argue with it. Tell the user the level and
@@ -105,6 +122,9 @@ Texts collect help for models that have since been replaced. `mastery.py due` sa
 runs on a model it was never measured on. The work costs two benches, so it is a recommendation first (`kind`
 slimming, `plain_group` lighter: "Check whether <component> still needs all its instructions on the new model"). Once
 approved:
+
+Exams run on the model of the session you are in, unless the component names its own. If `due` names another one, ask the
+user to switch first; if `ran on` in the verdict is not that model, the result says nothing about it: stop there.
 
 1. **Does the text still add anything?** `bench.py start <component> --run-dir <run folder> --bare`, then exams.md section
    B from step 4. The opponent is the same component without its text.

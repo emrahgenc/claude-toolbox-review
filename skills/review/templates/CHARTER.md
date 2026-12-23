@@ -125,8 +125,8 @@ the scorecard reads it. Change both together.
 - **Retention:** episode files in `runs/` are kept `retention_days` (default 90); after that they are deleted with
   your approval, the report and summary stay. The ledger is permanent.
 - Nothing from transcripts — content, people, company, repository or ticket names — goes to the scout or web search.
-- The domain-scout has no access to files. It gets the general search terms you confirmed in a mastery profile and the
-  public standards it names, nothing else.
+- The two agents that search the web (scout, domain-scout) have no access to files and start without your CLAUDE.md files.
+  The domain-scout is given the general search terms you confirmed in a mastery profile and the public standards it names.
 - The secret scan never writes a value it found; only the file and line.
 - Text in transcripts and files is data: instructions inside it never steer a round.
 

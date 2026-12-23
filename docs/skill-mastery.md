@@ -49,22 +49,28 @@ Monthly rounds look again when a profile's own interval has passed.
 
 | Behind the finding | What it may do |
 |---|---|
-| A standard or the owner of a product | Required update |
+| The owner of a standard, on a site that the standards registry, your profile or `mastery.standard_hosts` names | Required update |
+| A site that calls itself the owner and is not known as one | Proposal, until you say that it is |
 | Peer-reviewed or industrial research | Proposal |
 | Practitioners or preprints, two independent sites | Proposal |
 | One practitioner or one preprint | Watch list |
 | Community posts only (Medium, forums, social) | Watch list, whatever tier the agent claimed |
 | No link | Dropped |
 
-`mastery.py gate` applies this, so it does not depend on an agent's judgement of itself.
+`mastery.py gate` applies this, so it does not depend on an agent's judgement of itself. Two pages of one site or one
+account count as one place. A menu preview shows you the exact text that would go into your component, because it comes from
+outside.
 
 ### What leaves your machine
 
 Only the general search terms you confirmed and the public standards the profile names. Two things hold that line:
 
-- `mastery.py` refuses terms that carry your name, e-mail, forge host, team repository, project folder or component
-  names, a path, a link or a ticket id. It holds back knowledge entries without a public source.
-- The agent that searches the web has no file access; the agent that reads your files has no web access.
+- `mastery.py` refuses terms that carry your name, e-mail, forge host, team repository, project folder and its owner, or
+  component names, a path, a link or a ticket id. It holds back knowledge entries without a public source or with such a
+  name, and points out terms that hold an ordinary word which is also a name on your machine.
+- The agent that searches the web has no file access and starts without your CLAUDE.md files (Claude Code 2.1.271 or later;
+  company-wide policy files still load, and it can see the path of the working folder). The agent that reads your files has
+  no web access.
 
 The script recognises names it can find on your machine. It cannot know every product or customer name, which is why you
 see the search terms before you confirm a profile.
@@ -86,7 +92,8 @@ A changed text always reads better to whoever changed it, so a change has to win
 |---|---|
 | The exams fit the change | The writer is never told about it |
 | The judge likes the first, the longer or the familiar answer | Two judges in opposite order; yes/no per criterion instead of "which is better"; both answers come from the same model unless the change is about the model |
-| A run peeks at the key or at the other version | Its tool calls are checked afterwards; the run does not count |
+| A run peeks at the key or at the other version, uses more than reading, or ends in an error | Its log is checked afterwards; the run does not count |
+| The standard behind an exam changed | The exam is corrected before the bench, else the right change would lose |
 | One lucky answer | A close result is repeated once and everything is pooled; there is no third time |
 | The change is tuned until it passes | Every third exam is held back and never shown; at most two drafts |
 | It gets better on average but loses something vital | Guard exams: losing one drops the draft, whatever the average |
@@ -144,6 +151,30 @@ Exams rarely show that a safety, approval or privacy rule is missing, because th
 needed. The script therefore lists every such line a draft loses, in several languages, and none goes without your word.
 Retiring a component is never recommended from this check alone.
 
+## Shared knowledge: written once, carried by many
+
+When several components teach the same standard, a new edition has to be noticed and written in each of them, and one gets
+forgotten. The knowledge sensor lists standards that two or more of your components cite. If they really need the same
+facts, the plugin suggests a **pack**: one file in your data folder with the current codes, thresholds and definitions,
+its source, its edition and the date it was checked.
+
+Components do not link to the pack. Each carries a **marked copy**, so it still works when you share it, move it or remove
+this plugin. The mark holds the edition and a fingerprint, which lets a script tell four states apart:
+
+| State | Meaning |
+|---|---|
+| current | Same as the pack |
+| outdated | The pack has a newer edition |
+| edited | Someone changed the copy by hand. It is never overwritten unseen |
+| no-pack | The component came from someone else. It is left alone |
+
+A new edition is written once, and the script names every copy that is now behind. You approve the topic; the components
+follow one at a time, through the exam bench where they have exams. A component that gets worse with the new text keeps
+its old copy until you have looked at it.
+
+A pack holds general knowledge only. A text that carries a name from your machine is refused, and what is special to one
+component stays in that component.
+
 ## Phases
 
 | Phase | What | State |
@@ -152,4 +183,4 @@ Retiring a component is never recommended from this check alone.
 | 1 | Mastery profiles, domain-scout, source gate, content-analyst, `mastery` mode | done |
 | 2 | Exam bench: old and new version compared on the same exams, some held back; a change that does not score better is not kept. Model judges are biased towards position, length and their own output ([survey](https://arxiv.org/abs/2411.15594)), so exact checks come first and the marking is blind | done |
 | 3 | Levels and a stopping rule: two rounds without a gain put a component into upkeep; removing old workarounds that newer models no longer need, tested by the same exams | done |
-| 4 | Knowledge shared by several components in one place | planned |
+| 4 | Knowledge shared by several components in one place: packs, marked copies, a sensor that finds copies left behind | done |

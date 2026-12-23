@@ -9,9 +9,10 @@ version, source, tier, checked}], local_rules, cadence_days, status (draft | con
 Two rules are enforced here rather than left to instructions:
   * what leaves the machine - `brief` prints the only text the web-searching agent gets: general domain terms and
     public knowledge entries. A term or entry that carries a name from this machine (user, e-mail, forge host, team
-    repository, project folder, component), a path, a link or a ticket id is refused or held back.
+    repository, project folder and its owner, component), a path, a link or a ticket id is refused or held back.
   * what may change a skill - `gate` ranks findings by their sources: none -> dropped; only community posts -> watch;
-    "required" only with a standard behind it; anything else needs research or two independent places.
+    "required" only from the site of an owner that the registry, the profile or config mastery.standard_hosts names;
+    anything else needs research or two independent places. Only the known fields pass, shortened, on one line.
 
 When is it good enough? Nobody declares that; `level` works it out from the profile, the exams and the past rounds:
   draft -> described (profile confirmed) -> examined (exam set) -> improving (a change was tested) -> upkeep
@@ -39,7 +40,7 @@ import os
 import re
 import subprocess
 import sys
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import importlib.util as _ilu
 
@@ -52,11 +53,27 @@ FOLDER = os.path.join(DATA, "mastery")
 TIERS = ("standard", "research", "practitioner", "preprint", "community")   # strongest first
 CLASSES = ("required", "opportunity", "retire", "watch")
 TICKET = re.compile(r"\b([A-Z][A-Z0-9]+)-\d+\b")
-PUBLIC_PREFIXES = {"ISO", "IEC", "IEEE", "NIST", "RFC", "CVE", "CWE", "WCAG", "ASVS", "UTF", "SHA", "GPT"}
+MAIL = re.compile(r"\S+@\S+\.\w+")
+PATH = re.compile(r"(?:^|[\s(\"'`=])(?:~\w*/|/[\w.])|\\\\|\b[A-Za-z]:[\\/]|/\w[\w.-]*/|\S/\S*\.[A-Za-z]{1,5}\b")
+# Codes of public standards and everyday terms that look like ticket ids, from more fields than software.
+PUBLIC_PREFIXES = {"ISO", "IEC", "IEEE", "NIST", "RFC", "CVE", "CWE", "CAPEC", "WCAG", "ASVS", "OWASP", "CVSS", "SOC", "PCI",
+                   "FIPS", "UTF", "SHA", "AES", "RSA", "TLS", "HTTP", "BCP", "PEP", "ECMA", "ANSI", "ITU", "ASTM", "DIN", "EN",
+                   "GPT", "ICD", "DSM", "COVID", "HL7", "IFRS", "IAS", "EIP", "JSR", "MPEG", "CC", "GPL", "KPI", "B2B"}
+CODE_HOSTS = {"github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "githubusercontent.com"}
+PAGE_HOSTS = {"github.io", "gitlab.io", "readthedocs.io", "wordpress.com", "blogspot.com", "netlify.app", "vercel.app",
+              "pages.dev", "web.app", "herokuapp.com", "notion.site", "substack.com"}
 # Folder, host and mail-provider words that say nothing about a person or a company.
-GENERIC = {"api", "app", "apps", "backend", "code", "demo", "docs", "example", "frontend", "git", "github", "gitlab",
-           "gmail", "home", "hotmail", "icloud", "main", "outlook", "project", "projects", "repo", "review", "root",
-           "security", "server", "service", "test", "tests", "tools", "user", "users", "web", "website", "work"}
+GENERIC = {"agent", "agents", "analysis", "api", "app", "application", "applications", "apps", "archive", "backend", "build",
+           "client", "clients", "code", "coding", "common", "company", "config", "core", "customer", "customers", "data",
+           "demo", "design", "desktop", "developer", "development", "docs", "documentation", "documents", "downloads",
+           "engineering", "example", "examples", "experiments", "folder", "folders", "frontend", "git", "github", "gitlab", "gmail", "golang",
+           "home", "hotmail", "icloud", "infra", "java", "javascript", "kotlin", "learning", "library", "libs", "main",
+           "management", "marketing", "misc", "mobile", "node", "notes", "open-source", "opensource", "outlook", "personal",
+           "platform", "playground", "plugin", "plugins", "private", "product", "project", "projects", "python", "repo",
+           "repos", "repositories", "repository", "research", "review", "root", "ruby", "rust", "sandbox", "scripts",
+           "security", "server", "service", "services", "shared", "site", "sites", "skill", "skills", "source", "sources",
+           "swift", "system", "team", "temp", "template", "test", "testing", "tests", "tmp", "tool", "tools", "typescript",
+           "user", "users", "volumes", "web", "website", "work", "workspace", "workspaces", "worktrees", "writing"}
 PRIVATE_HOST = re.compile(r"(^[^.]+$|\.(local|internal|intranet|corp|lan|home)$|^\d+\.\d+\.\d+\.\d+$)")
 
 
@@ -120,15 +137,15 @@ def bench_exams(component):
             if x.get("skill") == component and x.get("mode") == "bench"]
 
 
-def yardstick(p, exams):
+def yardstick(p, ids):
     """Changes when the job, the criteria or the exams change: results before and after are not comparable then."""
-    text = json.dumps([p.get("job"), p.get("good"), sorted(x["id"] for x in exams)], ensure_ascii=False, sort_keys=True)
+    text = json.dumps([p.get("job"), p.get("good"), sorted(ids)], ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def streak(p, exams):
     """Rounds in a row without a gain, measured by today's yardstick."""
-    now, n = yardstick(p, exams), 0
+    now, n = yardstick(p, [x["id"] for x in exams]), 0
     for r in reversed(p.get("rounds") or []):
         if r["outcome"] in ("gain", "reopened") or r["yardstick"] != now:
             break
@@ -207,36 +224,86 @@ def git_config(key):
         return ""
 
 
-def local_names():
-    """(loose, exact): names from this machine. Loose ones also match with spaces for hyphens ("acme billing");
-    component names match only as written, because a skill called code-review must not forbid the words "code review"."""
-    cfg = CFG.config()
-    mail = git_config("user.email")
-    loose = {os.path.basename(os.path.expanduser("~")), git_config("user.name"), mail.split("@")[0]}
-    loose |= set(mail.split("@")[-1].split(".")[:-1]) if "@" in mail else set()
+def mail_names(mail):
+    return {mail.split("@")[0]} | set(mail.split("@")[-1].split(".")[:-1]) if "@" in mail else set()
+
+
+def repository_names(folder):
+    """Owners, company host and mail domain from a repository's own git settings."""
+    try:
+        with open(os.path.join(folder, ".git", "config"), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return set()
+    out = set()
+    for url in re.findall(r"^\s*url\s*=\s*(\S+)", text, re.M):
+        m = re.match(r"(?:\w+://)?(?:[^@/]+@)?([\w.-]+)(?::\d+)?[:/](.+?)/?$", url)
+        if m:
+            out |= set(m.group(2).split("/")[:-1])
+            out |= set() if m.group(1).lower() in CODE_HOSTS else set(m.group(1).split(".")[:-1])
+    for mail in re.findall(r"^\s*email\s*=\s*(\S+@\S+)", text, re.M):
+        out |= mail_names(mail)
+    return out
+
+
+def names_here():
+    """(loose, exact, soft): names from this machine. Loose ones also match with other or no separators ("acme billing",
+    "acmebilling"); component and plugin names match only as written, because a skill called code-review must not forbid
+    the words "code review". Soft ones are too ordinary to refuse (one-word names, parts of names): they are pointed out."""
+    cfg, home = CFG.config(), os.path.expanduser("~")
+    projects = list((load(os.path.join(home, ".claude.json"), {}) or {}).get("projects", {}))
+    folders = projects + [str(r.get("path", "")) if isinstance(r, dict) else str(r) for r in cfg.get("team_repos", [])]
+    person = git_config("user.name")
+    loose = {os.path.basename(home), person} | mail_names(git_config("user.email"))
     loose |= set((cfg.get("forge", {}).get("host") or "").split(".")[:-1])
-    folders = [str(r.get("path", "")) if isinstance(r, dict) else str(r) for r in cfg.get("team_repos", [])]
-    folders += list((load(os.path.join(os.path.expanduser("~"), ".claude.json"), {}) or {}).get("projects", {}))
-    loose |= {os.path.basename(f.rstrip("/")) for f in folders}
+    for f in folders:
+        f = os.path.expanduser(f)
+        parts = (os.path.relpath(f, home) if (f + "/").startswith(home + "/") else f).split("/")
+        loose |= {p for p in parts if not p.startswith(".")} | repository_names(f)
+    plugins = {n.split(":")[0] for n in components() if ":" in n}
+    for key in (load(os.path.join(CFG.CLAUDE, "plugins", "installed_plugins.json"), {}) or {}).get("plugins", {}):
+        plugins |= set(key.split("@"))
+    exact = {n.split(":")[-1] for n in components()} | plugins
     allowed = {a.lower() for a in settings().get("allowed_terms", [])}
-    keep = lambda n: len(n) >= 4 and n.lower() not in GENERIC and n.lower() not in allowed
-    exact = {n.split(":")[-1] for n in components()}
-    return sorted(filter(keep, loose)), sorted(n for n in exact if "-" in n and keep(n))
+    fits = lambda n, size: len(n) >= size and n.lower() not in GENERIC and n.lower() not in allowed
+    soft = set(person.split()) | {n for n in exact if "-" not in n} | {n for n in loose if len(n) == 3}
+    soft |= {part for n in loose for part in re.split(r"[\s_.-]+", n) if part != n and len(part) >= 4}
+    loose = {n for n in loose if fits(n, 4)}
+    return sorted(loose), sorted(n for n in exact if "-" in n and fits(n, 4)), \
+        sorted(n for n in soft if fits(n, 3) and not n.isdigit() and n not in loose)
+
+
+def local_names():
+    return names_here()[:2]
+
+
+def plain_text(text):
+    """The text without what the user allowed and without the names of public standards ("ISO/IEC 25010", "TCP/IP/UDP"),
+    which look like paths and ticket ids."""
+    for t in sorted(settings().get("allowed_terms", []), key=len, reverse=True):
+        text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(t), " ", text, flags=re.I)
+    return re.sub(r"(?<![\w/])[A-Z][A-Z0-9+]{0,5}(?:/[A-Z][A-Z0-9+]{0,5})+(?![\w/])", " ", text)
 
 
 def leak(text, names=None):
     """Why this text must not go into a web search, or None."""
-    if re.search(r"\S+@\S+\.\w+", text):
+    plain = plain_text(text)
+    if MAIL.search(plain):
         return "an e-mail address"
-    if re.search(r"https?://|www\.", text):
+    if re.search(r"https?://|www\.", plain):
         return "a link"
-    if re.search(r"(^|\s)[~/][\w.]|\\\\|/\w+/", text):
+    if PATH.search(plain):
         return "a path"
-    if any(m.group(1) not in PUBLIC_PREFIXES for m in TICKET.finditer(text)):
+    if any(m.group(1) not in PUBLIC_PREFIXES for m in TICKET.finditer(plain)):
         return "a ticket id"
+    return own_name(text, names)
+
+
+def own_name(text, names=None):
+    """Which name from this machine the text carries, or None."""
     loose, exact = names or local_names()
     for n in loose:
-        if re.search(r"(?<!\w)" + r"[\s_.-]+".join(re.escape(x) for x in re.split(r"[\s_.-]+", n) if x) + r"(?!\w)",
+        if re.search(r"(?<!\w)" + r"[\s_.-]*".join(re.escape(x) for x in re.split(r"[\s_.-]+", n) if x) + r"(?!\w)",
                      text, re.I):
             return "a name from this machine (%s)" % n
     for n in exact:
@@ -246,16 +313,38 @@ def leak(text, names=None):
 
 
 def host(url):
-    return (urlparse(url or "").hostname or "").lower()
+    return (urlparse(url or "").hostname or "").lower().rstrip(".")
+
+
+def host_in(h, hosts):
+    return any(h == x or h.endswith("." + x) for x in hosts)
+
+
+def owner(url):
+    """Who stands behind an address: the registered domain, on shared hosts the account ("github.com/acme")."""
+    h = host(url)
+    labels = h.split(".")
+    two_part = len(labels[-1]) == 2 and labels[-2:-1] and labels[-2] in ("co", "com", "org", "gov", "ac", "edu", "net", "or", "ne", "go")
+    site = ".".join(labels[-3:] if two_part or ".".join(labels[-2:]) in PAGE_HOSTS else labels[-2:])
+    if site in CODE_HOSTS:
+        return site + "/" + urlparse(url).path.strip("/").split("/")[0].lower()
+    return site
+
+
+def registry_sources():
+    return [s["source"] for s in CFG.standards().values() if s.get("source")]
 
 
 def public_source(url, names):
-    h = host(url)
-    if urlparse(url or "").scheme not in ("http", "https") or not h or PRIVATE_HOST.search(h):
+    if url in registry_sources():
+        return True
+    url = unquote(str(url or ""))
+    parts, h = urlparse(url), host(url)
+    if parts.scheme not in ("http", "https") or not h or PRIVATE_HOST.search(h) or "@" in parts.netloc or parts.query:
         return False
-    if h == (CFG.config().get("forge", {}).get("host") or "").lower():
+    if h == (CFG.config().get("forge", {}).get("host") or "").lower() or host_in(h, settings().get("workspace_hosts", [])):
         return False
-    return not leak(re.sub(r"[/.?=&#:]+", " ", url.split("://", 1)[1]), names)
+    return not leak(re.sub(r"[/.?=&#:~\\]+", " ", url.split("://", 1)[1]), names)
 
 
 # --- commands -------------------------------------------------------------------------------------------------------
@@ -283,6 +372,8 @@ def problems(p):
             out.append("knowledge: every entry needs a name")
         if k.get("tier") and k["tier"] not in TIERS:
             out.append("knowledge: tier of '%s' must be one of %s" % (k.get("name"), ", ".join(TIERS)))
+        if k.get("checked") and age_days(str(k["checked"])) is None:
+            out.append("knowledge: checked of '%s' must be a date, YYYY-MM-DD" % k.get("name"))
     if not isinstance(p.get("cadence_days", 90), int) or p.get("cadence_days", 90) < 7:
         out.append("cadence_days: a whole number, 7 or more")
     return out
@@ -321,6 +412,12 @@ def cmd_save(a):
     p.pop("confirmed_at", None)
     write(profile_path(p["component"]), p)
     print("saved as a draft: %s" % profile_path(p["component"]))
+    soft = names_here()[2]
+    for t in p["domain_terms"]:
+        for n in soft:
+            if re.search(r"(?<!\w)%s(?!\w)" % re.escape(n), t, re.I):
+                print("LOOK: '%s' holds '%s', which is also a name on this machine. Ask the user whether it is a general word "
+                      "of the field; if not, use another term" % (t, n))
 
 
 def cmd_confirm(a):
@@ -352,31 +449,44 @@ def cmd_brief(a):
         why = leak(t, names)
         if why:
             sys.exit("'%s' carries %s; change the profile first" % (t, why))
-    known, held = [], 0
+    known, held = [], []
     for k in p.get("knowledge") or []:
-        if public_source(k.get("source"), names) and not leak(k["name"], names):
+        k = dict(k, version=short(k.get("version"), 40), checked=(k.get("checked") or "")[:10] or None)
+        std = next((s for s in CFG.standards().values() if re.search(s["mention"], k["name"], re.I)), None)
+        if std and not k.get("source"):
+            k.update(source=std.get("source"), tier="standard")
+        if public_source(k.get("source"), names) and not leak("%s %s" % (k["name"], k["version"] or ""), names) \
+                and (k["checked"] is None or age_days(k["checked"]) is not None):
             known.append({f: k.get(f) for f in ("name", "version", "source", "tier", "checked")})
         else:
-            held += 1
+            held.append(k["name"])
     out = {"domain_terms": p["domain_terms"], "since": p.get("last_scan"), "known": known}
     if level(p)[0] == "upkeep":
         out["only"] = ["required", "retire"]
     print(json.dumps(out, ensure_ascii=False, indent=2))
     if held:
-        print("%d knowledge entr%s without a public source stay%s on this machine" % (
-            held, "y" if held == 1 else "ies", "s" if held == 1 else ""), file=sys.stderr)
+        print("not looked up, because it has no public source or carries a local name: %s. Tell the user" % ", ".join(held),
+              file=sys.stderr)
 
 
-def host_in(h, hosts):
-    return any(h == x or h.endswith("." + x) for x in hosts)
+def short(value, size):
+    """Text from outside on one line and cut to size, or None."""
+    return " ".join(str(value).split())[:size] or None if value not in (None, "") else None
 
 
-def rank(f, cfg):
+def known_owners(p):
+    return {owner(u) for u in registry_sources() + [k.get("source") for k in p.get("knowledge") or [] if k.get("source")]}
+
+
+def rank(f, cfg, owners=()):
     """(finding with its final class, None) or (finding, reason it is dropped)."""
-    sources, places = [], set()
-    for s in f.get("sources") or []:
+    if not isinstance(f, dict) or not short(f.get("title"), 120):
+        return {"title": short(f, 120)}, "not a finding"
+    sources, places, by_owner = [], set(), False
+    for s in f.get("sources") if isinstance(f.get("sources"), list) else []:
+        s = {k: short(s.get(k), 300) for k in ("url", "tier", "published")} if isinstance(s, dict) else {}
         h = host(s.get("url"))
-        if urlparse(s.get("url") or "").scheme not in ("http", "https") or not h:
+        if urlparse(s.get("url") or "").scheme not in ("http", "https") or not h or " " in s["url"]:
             continue
         tier = s.get("tier") if s.get("tier") in TIERS else "community"
         if host_in(h, cfg.get("community_hosts", [])):
@@ -385,36 +495,43 @@ def rank(f, cfg):
             tier = "preprint"
         sources.append(dict(s, tier=tier))
         if tier != "community":
-            places.add(h[4:] if h.startswith("www.") else h)
+            places.add(owner(s["url"]))
+        if tier == "standard" and (owner(s["url"]) in owners or host_in(h, cfg.get("standard_hosts", []))):
+            by_owner = True
+    out = dict({k: short(f.get(k), n) for k, n in (("title", 120), ("what", 900), ("knowledge", 120), ("version", 40),
+                                                   ("applies_when", 400))}, sources=sources)
     if not sources:
-        return f, "no source"
+        return out, "no source"
     best = min((s["tier"] for s in sources), key=TIERS.index)
     claimed = f.get("class") if f.get("class") in CLASSES else "watch"
     final, note = claimed, ""
     if final == "required" and best != "standard":
         final, note = "opportunity", "no standard behind it"
+    elif final == "required" and not by_owner:
+        final, note = "opportunity", "%s is not known as the owner of a standard; if it is, add it to the profile's " \
+            "knowledge or to config mastery.standard_hosts" % host(next(s["url"] for s in sources if s["tier"] == "standard"))
     if final in ("opportunity", "retire") and best not in ("standard", "research") and len(places) < 2:
         final, note = "watch", "only community posts" if best == "community" else "a single %s source" % best
-    out = dict(f, sources=sources, best_tier=best)
-    out["class"] = final
+    out.update({"best_tier": best, "class": final})
     if final != claimed:
         out.update(claimed_class=claimed, gate_note=note)
     return out, None
 
 
 def cmd_gate(a):
-    upkeep = level(profile(a.component))[0] == "upkeep"
+    p = profile(a.component)
+    upkeep, owners, run_dir = level(p)[0] == "upkeep", known_owners(p), CFG.run_folder(a.run_dir)
     findings = load(a.file)
     if not isinstance(findings, list):
         sys.exit("expected a JSON list of findings in %s" % a.file)
     kept, dropped = [], []
     for f in findings:
-        out, why = rank(f, settings())
+        out, why = rank(f, settings(), owners)
         if not why and upkeep and out["class"] == "opportunity":
             out.update({"class": "watch", "claimed_class": out.get("claimed_class", "opportunity"), "gate_note": "in upkeep"})
         (dropped if why else kept).append(dict(out, dropped=why) if why else out)
     kept.sort(key=lambda f: (CLASSES.index(f["class"]), TIERS.index(f["best_tier"])))
-    path = os.path.join(a.run_dir, "findings", CFG.safe_name(a.component) + ".json")
+    path = os.path.join(run_dir, "findings", CFG.safe_name(a.component) + ".json")
     write(path, {"component": a.component, "findings": kept, "dropped": dropped})
     for f in kept:
         print("%-11s %-12s %s%s" % (f["class"], f["best_tier"], f.get("title", ""),
@@ -451,15 +568,23 @@ def outcome(component, run_dir):
 
 
 def cmd_round(a):
-    p = profile(a.component)
-    what, results = outcome(a.component, a.run_dir)
-    exams = bench_exams(a.component)
-    run = os.path.basename(os.path.abspath(a.run_dir))
+    p, run_dir = profile(a.component), CFG.run_folder(a.run_dir)
+    what, results = outcome(a.component, run_dir)
+    exams, rounds = bench_exams(a.component), p.get("rounds") or []
+    run = os.path.basename(os.path.abspath(run_dir))
     before = level(p)[0]
-    p["rounds"] = [r for r in p.get("rounds") or [] if r["run"] != run] + [{
-        "run": run, "at": today().isoformat(), "outcome": what, "yardstick": yardstick(p, exams),
-        "exams": [x["id"] for x in exams], "score": score(exams),
-        "models": sorted({m for r in results for m in r.get("models") or []})}]
+    old = next((r for r in rounds if r["run"] == run), None)
+    # Measured by the exams that existed when it was tested; one added since then belongs to the next round.
+    tested = next((r["exam_set"] for r in reversed(results) if r.get("exam_set")), None)
+    ids = tested or (old or {}).get("exams") or [x["id"] for x in exams]
+    entry = {"run": run, "at": today().isoformat(), "outcome": what, "exams": ids, "score": score(exams),
+             "yardstick": old["yardstick"] if old and not tested else yardstick(p, ids),
+             "models": sorted({m for r in results for m in r.get("models") or []})}
+    if old:   # closed again after a later decision: it keeps its place in the order
+        rounds[rounds.index(old)] = entry
+    else:
+        rounds.append(entry)
+    p["rounds"] = rounds
     write(profile_path(a.component), p)
     now, then = level(p)
     print("round %s: %s\nlevel: %s%s - %s" % (run, what, now, " (was %s)" % before if now != before else "", then))
