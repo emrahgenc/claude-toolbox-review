@@ -2,6 +2,7 @@ name: test
 
 on:
   push:
+    branches: [main]   # a branch with a pull request is tested there; twice would only wait for two sets of machines
   pull_request:
 
 permissions:
@@ -12,22 +13,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.12"]
-        # Python 3.9 is what macOS ships; GitHub's current Ubuntu image no longer offers it, so Linux uses 3.10.
-        exclude:
-          - os: ubuntu-latest
-            python: "3.9"
+        # Python 3.9 is what macOS ships; GitHub's current Ubuntu image no longer offers it, so Linux starts at 3.10.
+        # Both versions share a machine: macOS runners are scarce, and a job that gets none is reported as failed.
         include:
           - os: ubuntu-latest
-            python: "3.10"
+            oldest: "3.10"
+          - os: macos-latest
+            oldest: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python }}
+          python-version: |
+            ${{ matrix.oldest }}
+            3.12
       - name: Compile every script
-        run: python -c "import glob; [compile(open(p).read(), p, 'exec') for p in glob.glob('skills/review/scripts/*.py')]"
-      - name: Unit and end-to-end tests
-        run: python -m unittest discover -s tests -v
+        run: python${{ matrix.oldest }} -c "import glob; [compile(open(p).read(), p, 'exec') for p in glob.glob('skills/review/scripts/*.py')]"
+      - name: Tests on the oldest supported Python
+        run: python${{ matrix.oldest }} -m unittest discover -s tests -v
+      - name: Tests on Python 3.12
+        if: ${{ !cancelled() }}
+        run: python3.12 -m unittest discover -s tests -v

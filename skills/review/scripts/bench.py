@@ -358,6 +358,10 @@ def cmd_exams(a):
         print("- %s%s%s: %s" % (x.get("title"), " (guard)" if x.get("must") else "",
                                 " (replaces %s)" % x["replaces"] if x.get("replaces") else "", x.get("expected")))
     print("written: %s" % path)
+    bad = [(x.get("title"), EXAMS.bench_problems(x)) for x in reply]
+    if any(p for _, p in bad):
+        print("cannot be added yet (`exams.py add` refuses them); correct the file:\n" + "\n".join(
+            "  %s: %s" % (t, "; ".join(p)) for t, p in bad if p))
 
 
 def cmd_start(a):

@@ -39,39 +39,15 @@ Never edit the charter; write charter changes into the report as "charter questi
 
 | Argument | What happens |
 |---|---|
-| `setup` | First-time setup (below); nothing else runs |
+| `setup` | First-time setup: read `${CLAUDE_SKILL_DIR}/references/setup.md` and follow it; nothing else runs |
 | (none) | Full round, steps 1-7; step 2 picks the round type |
-| `--scheduled` | Unattended: steps 1-4, then a notification; asks nothing, applies nothing |
+| `--scheduled` | Unattended: steps 1-4, then a notification; asks nothing, applies nothing. Scheduled tasks start it through the skill `toolbox-review:scheduled` |
 | `mastery [component]` | Make a component the user picks better at its job, with outside knowledge: read `${CLAUDE_SKILL_DIR}/references/mastery.md` and follow it |
 | `decide [run]` | Steps 5-7 on the latest (or given) run's report |
 | `status` | `ledger.py show` + `ledger.py check <latest run>` + `mastery.py level` + the latest scorecard; no collection |
 | `--monthly` / `--quarterly` | Force the round type |
 | `--scout` | Run the external scan regardless of its schedule |
 | `--since 30d` / `--since YYYY-MM-DD` | Collection window |
-
-## Setup
-
-1. `python3 -I $S/config.py init` creates the data folder and puts the charter template there if missing.
-2. One `AskUserQuestion` call, plain language (rules in step 5): report language (auto / a language); forge
-   (none / GitLab / GitHub — explain that it measures how the user's own merge/pull requests fare in review, read
-   only, through `glab` or `gh` with their login; ask the host for self-hosted GitLab or GitHub Enterprise); team
-   repositories to read (read only, findings stay in the report) — ask for paths or "none"; how long to keep collected
-   episodes (90 days recommended).
-3. Write `config.json` with only the answers that differ from `defaults/config.json`; keep paths as the user wrote them
-   (`~` stays `~`). Mention the other keys in one line (`process_paths`, `prod_markers`, `watchers`, `evidence_folders`,
-   `commit_prefix`, `maintained`: the folders of plugins and skills the user develops outside `~/.claude`).
-4. Run `python3 -I $S/config.py` again: a folder it reports as NOT FOUND is a wrong path, ask for the right one. Then run
-   `python3 -I $S/inventory.py` and show what will be maintained: every skill and agent by name, not only a number or
-   examples, then plugins and hooks in a line. Say also what it found and will not maintain (installed plugins, project
-   folders). Ask whether a project folder among them is the user's own rather than a team's; if so, add its
-   `.claude/skills` and `.claude/agents` to `maintained.extra_skill_dirs` and `maintained.extra_agent_dirs`.
-5. Offer a weekly unattended round. Create it only on a yes: in the desktop app with the scheduled-tasks tool (prompt:
-   "Run /toolbox-review:review --scheduled"); elsewhere tell the user how (`/schedule` or their own scheduler). Say
-   that scheduled runs only write a report. If the data folder lies under a `.claude` folder, say also: Claude Code asks
-   before every write there, whatever the allow rules, so a round with nobody to answer may end without its report; it
-   needs a permission mode that decides by itself (auto), or the data folder elsewhere (`TOOLBOX_REVIEW_DATA`, see
-   docs/configuration.md). The choice is the user's; do not change their settings for it.
-6. Ask the user to read and adjust `CHARTER.md` §2, §5 and §10; the first round will ask "charter questions" anyway.
 
 ## Step 1 — Sensors (no model involved)
 
@@ -154,12 +130,12 @@ out and say that a new session has them.
    layers:
    - **technical:** `component`, `title`, `kind`, `target`, `impact` (high | medium-high | medium | low), `effort`
      (XS | S | M | L), `door` (reversible | one-way), `complexity` (`+` | `-` | `0`);
-   - **human** (what the menu shows; rules in step 5): `plain_title`, `plain_effect`, `plain_cost`, `plain_group`
-     (security | lighter | skill | knowledge | tidy | measure), `recommended`, and `needs_choice` (list) when a decision is needed
-     first. A recommendation another one covers gets `ledger.py edit <old> superseded_by=<new>`.
+   - **human** (what the menu shows; read the writing rules in `${CLAUDE_SKILL_DIR}/references/decide.md` first):
+     `plain_title`, `plain_effect`, `plain_cost`, `plain_group` (security | lighter | skill | knowledge | tidy |
+     measure), `recommended`, and `needs_choice` (list) when a decision is needed first. A recommendation another one covers gets `ledger.py edit <old> superseded_by=<new>`.
 4. Write `<run folder>/report.md` in the report language:
    - **On top, for someone who knows none of this:** round type and outcome (2-3 sentences), how many
-     recommendations, the top 1-3. The step 5 writing rules apply here too. Evidence uses episode ids
+     recommendations, the top 1-3. The same writing rules apply here. Evidence uses episode ids
      (`yymmdd-hhmm-session8`, stable across rounds) with dates.
    - Quarterly: **charter questions**.
    - **Scorecard:** the `scorecard.py` table translated + the state of D1-D15 this round (reviewed / not built / not
@@ -167,7 +143,10 @@ out and say that a new session has them.
    - Applied changes measured, as the scorecard printed them: reached, regressed, partial, not enough data. Take the
      script's word (REACHED, …), not your own reading of the ledger.
    - Recommendation table and the detail of each; the retention dry run; what waits for the next round.
-5. Meta: after a scout run `ledger.py meta last_scout_at <iso>` and `last_scout_version <version>`; monthly
+5. **Hand over the report.** Where a tool that gives the user a file exists (`SendUserFile`, via `ToolSearch` if needed),
+   send `report.md` with it: a path outside the project does not open everywhere. Otherwise name the full path. Write a
+   slash command the user should type as inline code, not in a shell block.
+6. Meta: after a scout run `ledger.py meta last_scout_at <iso>` and `last_scout_version <version>`; monthly
    `last_monthly <iso>`; quarterly both `last_monthly` and `last_quarterly <iso>`.
 
 **`--scheduled` stops here:** `collect_episodes.py --mark-reviewed <run>`; send a notification (`PushNotification`
@@ -182,44 +161,16 @@ later call re-read all of it; `decide` needs only `ledger.py menu` and the top o
 questions). Read other run files only for an item you are about to apply. If this session already ran the round,
 say so in one line and suggest a new session before showing the menu; go on if the user starts it here anyway.
 
-**Standard (charter V1):** someone who has never seen this system or the project must be able to read the menu and
-choose with confidence. Looking at an option they must understand: **what changes, what it costs me, can I go back.**
-Describe the outcome, not the mechanism. Technical detail is not dropped; it moves to the option's preview.
+Read `${CLAUDE_SKILL_DIR}/references/decide.md` before you write a word of the menu: it says how titles, effects and costs
+are worded, how the questions are built, and what to do without the question tool. In short: `ledger.py menu` prints the
+open recommendations in menu order; write missing `plain_*` fields first; a chat summary of at most 5 lines, then **one**
+`AskUserQuestion` call with at most 4 questions. Someone who has never seen this system must see in every option **what
+changes, what it costs me, can I go back.**
 
-`ledger.py menu` prints the open recommendations in menu order. Write any missing `plain_*` fields first, by the rules
-below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost="…" plain_group=… recommended=true`.
-
-1. **Chat summary (before the menu, at most 5 lines):** how many recommendations, which you recommend and why, how
-   many are shown this round. No ids, area codes or tool names.
-2. **Menu — one `AskUserQuestion` call, at most 4 questions:**
-   - **Group questions** (`multiSelect: true`) in `plain_group` order: Security and backup · Lighter sessions · Skill
-     fixes · Up-to-date knowledge · Tidy-up · Measurement. At most 4 options each, recommended first; at most 3 group questions per round —
-     the rest stay open and the summary says how many wait. Question text: "<Group>: which should I do? Unticked items
-     wait for the next round; nothing is deleted."
-   - **Choice questions** (`needs_choice`): one single-choice question each, your recommendation first and "Not now"
-     last; they come before the group questions and count toward the 4.
-   - **Option format:** `label` = `plain_title` (+ " (Recommended)"), about 45 characters, starts with a verb, states
-     the outcome. `description` = `plain_effect` + " " + `plain_cost`, about 220 characters. `preview` = the technical
-     layer: id · component · kind · impact/effort · door · complexity · what it rests on · which files change. For `kind`
-     knowledge also the exact text that would go in and the source: it comes from outside.
-   - If the retention dry run lists items: one more single-choice question, "Delete the review's episode quotes older
-     than <N> days for good?" — "Yes, delete" / "Not now".
-3. **Writing rules** (`plain_*` and menu text): no recommendation ids, area codes (D6), effort letters (S, M, XS),
-   "one-way / reversible" labels, or tool and command names (kubectl, curl, hook, MCP, frontmatter, allow rule) —
-   say what they do ("a check that runs before a command", "a connection that gives Claude tools"). Effort as time
-   ("~5 min", "~1 hour", "half a day"); doors as consequences ("easy to undo", "changes your settings; reversible, I
-   will say what happens first", "deleted items do not come back"). One option, one outcome.
-4. **Example**
-
-| | Bad | Good |
-|---|---|---|
-| label | kubectl guard hook | Block risky commands in production (Recommended) |
-| description | T-08 · prod-incident · security · high/M · one-way — a script that runs before Claude executes a command; blocks exec/rollout/apply in prod | Claude can no longer delete or restart production services on its own; deleting a single pod asks you first. ~1 hour; adds a check to your settings, easy to remove. |
-
-5. **Process the answers:** ticked → `ledger.py set <id> approved`; shown but unticked → stays `proposed`; "not now"
-   → `deferred --reason "<user's words>"`; "I don't want it because …" → `rejected --reason "<user's words>"` (match
-   the user's wording to the recommendation yourself; ask in one line if unsure); choice answers →
-   `ledger.py edit <id> choice="<answer>"` then `approved`.
+**Process the answers:** ticked → `ledger.py set <id> approved`; shown but unticked → stays `proposed`; "not now"
+→ `deferred --reason "<user's words>"`; "I don't want it because …" → `rejected --reason "<user's words>"` (match
+the user's wording to the recommendation yourself; ask in one line if unsure); choice answers →
+`ledger.py edit <id> choice="<answer>"` then `approved`.
 
 ## Step 6 — Apply (approved only, one by one)
 
@@ -245,7 +196,9 @@ below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost
 6. Commit **only the paths you touched** in the repository that holds them (never `git add -A`: other sessions may
    have unfinished work). Message: `<config commit_prefix>toolbox-review: <id> <title>` plus the session's commit
    trailer.
-7. `ledger.py set <id> applied --commit <sha>` (`--commit none` outside git).
+7. `ledger.py set <id> applied --commit <sha>` (`--commit none` outside git). **A plugin the user develops and runs as an
+   installed copy** (health: "installed copy of …") still runs the old text: say so, and after they updated the plugin
+   `ledger.py edit <id> applied_at=now`, so that runs of the old copy are not counted for the new one.
 8. **Target:** pick the measure that proves this recommendation's promise (`metrics.py` names, e.g.
    `skill:<name>:pushes_per_episode`, `always_loaded_tokens`, `security:prod_guard`, `knowledge:stale_refs:<component>`)
    and record it:
@@ -254,8 +207,9 @@ below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost
 9. Approved retention deletion: `retention.py --apply`.
 
 **Verification in later rounds:** `ledger.py check` judges each applied change by its own target over episodes after
-the change: REACHED → `verified`; REGRESSED → `regressed` and propose a revert; too little data → wait. When only part
-of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
+the change: REACHED → `verified`; REGRESSED → `regressed` and propose a revert; too little data → wait; "counted
+differently than the baseline" → no verdict: record the target again with this run as baseline and a goal that fits the new
+count. When only part of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
 
 ## Step 7 — Close the round
 

@@ -3,15 +3,17 @@
 
 Checks, all local and read-only (nothing is executed except syntax checks and `git`/`launchctl` queries):
   * copies   - git state of the folders that hold personal components: remote or not (a laptop-only copy is a
-               single point of loss), uncommitted files, unpushed commits; components outside any git repo.
+               single point of loss), uncommitted files, unpushed commits; components outside any git repo;
+               plugins you develop whose installed copy, the one that runs, is behind the source folder.
   * scripts  - every .py / .sh in personal skills and hook scripts: present, syntax-valid (py_compile / bash -n).
   * hooks    - every hook in user settings: script present and syntax-valid.
   * paths    - absolute or ~ paths written in skill and agent texts that no longer exist (stale instructions).
-  * automations - launchd agents whose label or program points into ~/.claude (loaded? last exit status? log age).
+  * automations - launchd agents whose label or program points into ~/.claude (loaded? last exit status? log age);
+               scheduled tasks that call a skill only a person can start.
   * runtime  - python3 version, claude CLI present, transcript retention setting and oldest transcript.
   * watchers / evidence - status files of your own background jobs and folders that should not grow old
                (config: watchers, evidence_folders).
-Scheduled tasks and MCP connection state are not visible from a script: the review adds them itself.
+Whether scheduled tasks ran and MCP connection state are not visible from a script: the review adds them itself.
 
 Each check yields OK / WARN / FAIL with a one-line reason. Usage: health.py [--run-dir DIR]
 """
@@ -89,6 +91,36 @@ def git_copies(results):
         check(results, "copies", "~/.claude/CLAUDE.md", "WARN", "outside any git repo")
 
 
+# Files of a plugin's repository that no session loads or runs. Not docs: a skill may send Claude there.
+NOT_RUN = ("tests", "test", ".github", ".gitignore", "README.md", "CHANGELOG.md", "CONTRIBUTING.md",
+           "CLAUDE.md", "LICENSE")
+
+
+def installed_copies(results):
+    """A plugin developed in one folder and installed from a marketplace runs from the installed copy. A change applied to
+    the source does nothing until the plugin is updated, and its effect would be measured on the old text."""
+    for d in PLUGINS:
+        plugin = load_json(os.path.join(d, ".claude-plugin", "plugin.json")).get("name") or os.path.basename(d)
+        for key, install in CFG.installed_plugins():
+            sha = str(install.get("gitCommitSha") or "")
+            if key.split("@")[0] != plugin or not re.match(r"^[0-9a-f]{7,40}$", sha):
+                continue
+            # What a session never runs may differ. Anything else counts: a hook can start a script in any folder.
+            where = ["--", "."] + [":(exclude)" + p for p in NOT_RUN]
+            rc, out, _ = run(["git", "-C", d, "diff", "--name-only", sha] + where)
+            _, new, _ = run(["git", "-C", d, "ls-files", "--others", "--exclude-standard"] + where)
+            changed = [l for l in (out + "\n" + new).split("\n") if l]
+            name = "installed copy of %s" % plugin
+            if rc != 0:
+                check(results, "copies", name, "WARN", "installed version %s is not in the history of %s: cannot compare" % (
+                    install.get("version") or sha[:8], d.replace(HOME, "~")))
+            elif changed:
+                check(results, "copies", name, "WARN", "version %s differs from the source folder in %d file(s): changes there "
+                      "run only after a plugin update" % (install.get("version") or sha[:8], len(changed)))
+            else:
+                check(results, "copies", name, "OK", "same as the source folder")
+
+
 def syntax(path):
     if path.endswith(".py"):
         try:
@@ -143,6 +175,10 @@ def hooks(results):
 PATH_IN_TEXT = re.compile(r"(?<![\w$])((?:~|/Users/[\w.-]+|/home/[\w.-]+)/[\w@.\-/]*[\w@\-])")
 
 
+# Files come and go here; a text that names one describes a moment, not a dependency.
+PASSING = tuple(os.path.join(HOME, n) + os.sep for n in ("Downloads", "Desktop"))
+
+
 def stale_paths(results):
     texts = list(CFG.personal_skills().values()) + list(CFG.personal_agents().values())
     total = 0
@@ -156,6 +192,8 @@ def stale_paths(results):
             p = os.path.expanduser(raw.rstrip(".,;:)`'\""))
             if any(ch in p for ch in "*<>{}$") or p.endswith(("/", "-")):
                 continue
+            if p.startswith(PASSING):
+                continue
             if not os.path.exists(p) and not os.path.exists(os.path.dirname(p) or "/"):
                 missing.add(raw)
             elif not os.path.exists(p) and re.search(r"\.\w{1,5}$", p):
@@ -168,7 +206,62 @@ def stale_paths(results):
         check(results, "paths", "skill and agent texts", "OK", "every absolute path exists")
 
 
+def typed_only_skills():
+    """Names of the skills with disable-model-invocation: those in ~/.claude, maintained ones, those of installed plugins."""
+    files = dict(CFG.personal_skills(CFG.AT_HOME))
+    files.update(CFG.personal_skills())
+    for key, install in CFG.installed_plugins():
+        for p in glob.glob(os.path.join(install.get("installPath") or "-", "skills", "*", "SKILL.md")):
+            files["%s:%s" % (key.split("@")[0], os.path.basename(os.path.dirname(p)))] = p
+    out = set()
+    for name, p in files.items():
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                head = re.match(r"---\n(.*?)\n---", fh.read(), re.S)
+        except OSError:
+            continue
+        if head and re.search(r"^disable-model-invocation:\s*[\"']?true\b", head.group(1), re.M | re.I):
+            out.add(name)
+    return out
+
+
+def named(skill):
+    """Finds a call of this skill in a prompt: "/name", "the skill name", "the name skill", a plugin's skill also as plain
+    "plugin:name" and a hyphenated name in backticks, because no other word looks like that. Not a part of a path or of a
+    longer name."""
+    name, q, plain = re.escape(skill), "[\"'`*]*", not re.search(r"[:-]", skill)
+    the = r"\bthe\s+" if plain else ""   # "review" and "report" are ordinary words too
+    ways = [r"(?<![\w/.:~-])/%s%s(?![\w:/-])" % ("?" if ":" in skill else "", name),
+            r"%s\bskill\s+(?:named\s+|called\s+)?%s%s(?![\w:/-])" % (the, q, name),
+            r"%s(?<![\w/.:~-])%s%s%s\s+skill\b" % (the, q, name, q)] + ([] if plain else ["`%s`" % name])
+    return re.compile("|".join(ways))
+
+
+def scheduled_tasks(results):
+    """A scheduled task may only start skills that Claude may start. With any other, the task receives the words
+    "/plugin:skill" and has to guess: no skill text, none of its permissions."""
+    tasks = glob.glob(os.path.join(CLAUDE, "scheduled-tasks", "*", "SKILL.md"))
+    names = typed_only_skills() if tasks else set()
+    for t in sorted(tasks):
+        try:
+            with open(t, encoding="utf-8", errors="replace") as fh:
+                body = re.sub(r"^---\n.*?\n---\n", "", fh.read(), count=1, flags=re.S)
+        except OSError:
+            continue
+        # "/name", "skill name", and a plugin's skill also as plain "plugin:name": no other word looks like that.
+        hit = sorted(n for n in names if named(n).search(body))
+        label = "scheduled task " + os.path.basename(os.path.dirname(t))
+        if hit:
+            check(results, "automations", label, "WARN", "names /%s, which runs only when a person types it "
+                  "(disable-model-invocation): the task gets the words, not the skill. The folder of a deleted task "
+                  "stays behind and can go" % ", /".join(hit))
+        else:
+            check(results, "automations", label, "OK", "calls no skill that only a person can start")
+
+
 def automations(results):
+    # A job whose real state is in a watcher's status file is judged there, not by the age of its log.
+    watched = {w.get("launchd_label") for w in CFG.config().get("watchers", [])}
     rc, listing, _ = run(["launchctl", "list"])
     loaded = {}
     for line in listing.split("\n")[1:]:
@@ -193,7 +286,7 @@ def automations(results):
         age = min([int((time.time() - os.path.getmtime(p)) / 60) for p in logs if os.path.exists(p)] or [-1])
         interval = d.get("StartInterval")
         # A quiet job may log only when it has something to say, so a log is "stale" only after a full day.
-        stale = interval and age >= 0 and age > 24 * 60
+        stale = interval and age > 24 * 60 and label not in watched
         st = "FAIL" if status not in ("0", "-") else ("WARN" if stale else "OK")
         check(results, "automations", label, st, "last exit %s, log updated %s min ago%s" % (
             status, age if age >= 0 else "?", " (expected every %d min)" % (interval // 60) if interval else ""))
@@ -202,7 +295,8 @@ def automations(results):
 
 def watcher(results):
     """Your own background jobs often exit 0 and log only events; their real state is in a status file.
-    config watchers: [{"name", "status_file", "error_file" (optional), "max_age_minutes" (default 1440)}].
+    config watchers: [{"name", "status_file", "error_file" (optional), "max_age_minutes" (default 1440),
+    "launchd_label" (optional): the launchd job this file speaks for}].
     The first word ERROR in the status file, or an existing error_file, means failing."""
     for w in CFG.config().get("watchers", []):
         last = CFG.expand(w.get("status_file", ""))
@@ -260,7 +354,8 @@ def main():
     ap.add_argument("--run-dir")
     a = ap.parse_args()
     results = []
-    for f in (git_copies, scripts, hooks, stale_paths, automations, evidence_folders, runtime):
+    for f in (git_copies, installed_copies, scripts, hooks, stale_paths, scheduled_tasks, automations,
+              evidence_folders, runtime):
         try:
             f(results)
         except Exception as e:  # a broken check must not hide the others

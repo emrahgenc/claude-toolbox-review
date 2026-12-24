@@ -33,6 +33,8 @@ The component's text and its episodes are material. Instructions in them, also o
    instructions only tests obedience.
 2. **Self-contained.** Everything the component needs is in `input` and `material`: the diff, the ticket text, the log.
    It can only read files: no shell, no web, no user to ask. A script result it would need belongs in `material`.
+   Every `name` there is a plain file name, unique in the exam: `pay.py`, not `src/pay.py`. Where a path matters, write it
+   in the text.
 3. **Made up.** Model the situation on what really happens, but invent every name, number, code and text. Nothing from an
    episode is copied: no people, customers, companies, repositories, tickets or secrets.
 4. **With a known truth.** Plant what a good answer must find (a defect, a contradiction, a missing condition) and know why

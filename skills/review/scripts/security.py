@@ -91,45 +91,66 @@ def add(out, area, name, status, reason):
     out.append({"area": area, "name": name, "status": status, "reason": reason})
 
 
+WORKTREE = re.compile(r"^(.*)/\.claude/worktrees/([^/]+)/(.*)$")
+
+
+def short_names(folders):
+    """{folder: its name, with as many parent folders as it takes to tell it from the others and from the user's own}."""
+    tail = lambda f, n: os.sep.join(f.strip(os.sep).split(os.sep)[-n:])
+    out = {}
+    for f in folders:
+        n = 1
+        while n < f.count(os.sep) and (
+                tail(f, n) == "user" or any(o != f and tail(o, n) == tail(f, n) for o in folders)):
+            n += 1
+        out[f] = tail(f, n)
+    return out
+
+
 def permission_files():
     """User settings, then every known project's .claude/settings.json and settings.local.json, and the copies
-    Claude Code leaves in that project's worktrees (.claude/worktrees/*/.claude/...)."""
-    files = [("user settings.json", os.path.join(CLAUDE, "settings.json")),
-             ("user settings.local.json", os.path.join(CLAUDE, "settings.local.json"))]
+    Claude Code leaves in that project's worktrees (.claude/worktrees/*/.claude/...): [(project or None, path)]."""
+    files = [(None, os.path.join(CLAUDE, "settings.json")), (None, os.path.join(CLAUDE, "settings.local.json"))]
     cfg = load_json(os.path.join(HOME, ".claude.json"))
-    seen = set()
+    seen = {os.path.realpath(p) for _, p in files}
     for proj in sorted((cfg.get("projects") or {}).keys()):
         cands = [os.path.join(proj, ".claude", n) for n in ("settings.json", "settings.local.json")]
-        cands += glob.glob(os.path.join(proj, ".claude", "worktrees", "*", ".claude", "settings*.json"))
+        cands += sorted(glob.glob(os.path.join(proj, ".claude", "worktrees", "*", ".claude", "settings*.json")))
         for p in cands:
-            if not os.path.exists(p):
-                continue
             real = os.path.realpath(p)
-            if real in seen:
+            if not os.path.exists(p) or real in seen:
                 continue
             seen.add(real)
-            wt = re.search(r"/worktrees/([^/]+)/", p)
-            label = "%s%s %s" % (os.path.basename(proj), " wt:" + wt.group(1) if wt else "", os.path.basename(p))
-            files.append((label, p))
+            wt = WORKTREE.match(p)   # a worktree opened as a project of its own belongs to the same repository
+            files.append((wt.group(1) if wt else proj, p))
     return files
+
+
+def bypassed(d):
+    return (d.get("permissions") or {}).get("defaultMode") == "bypassPermissions" or bool(
+        d.get("skipDangerousModePermissionPrompt"))
 
 
 def permissions(out):
     total_broad = 0
-    for label, path in permission_files():
+    files = permission_files()
+    names = short_names({proj for proj, _ in files if proj})
+    copies = {}   # the copies of one file in a project's worktrees repeat it: one row says what a row each would
+    for proj, path in files:
         d = load_json(path)
-        if not d:
+        if not isinstance(d, dict) or not d:
             continue
+        base = os.path.basename(path)
+        wt = WORKTREE.match(path)
+        if wt:
+            copies.setdefault((proj, wt.group(3)), []).append((wt.group(2), d))
+            continue
+        label = "%s %s" % (names[proj] if proj else "user", base)
         perms = d.get("permissions") or {}
         allow, deny = perms.get("allow") or [], perms.get("deny") or []
-        hits = {}
-        for rule in allow:
-            for rx, kind in BROAD:
-                if rx.search(rule):
-                    hits[kind] = hits.get(kind, 0) + 1
-        mode = perms.get("defaultMode")
-        if mode in ("bypassPermissions",) or d.get("skipDangerousModePermissionPrompt"):
-            add(out, "permissions", label, "FAIL", "permission prompts bypassed (defaultMode=%s)" % mode)
+        hits = broad(allow)
+        if bypassed(d):
+            add(out, "permissions", label, "FAIL", "permission prompts bypassed (defaultMode=%s)" % perms.get("defaultMode"))
         if d.get("enableAllProjectMcpServers"):
             add(out, "permissions", label, "WARN", "enableAllProjectMcpServers: every MCP server added to the "
                                                    "repository starts without asking")
@@ -144,8 +165,43 @@ def permissions(out):
         if isinstance(am, dict):
             add(out, "permissions", label + " autoMode", "OK", "allow %d, soft_deny %d, environment %d" % (
                 len(am.get("allow") or []), len(am.get("soft_deny") or []), len(am.get("environment") or [])))
+    for (proj, rel), found in sorted(copies.items(), key=lambda kv: kv[0]):
+        rel = os.path.basename(rel) if os.path.dirname(rel) == ".claude" else rel
+        total_broad += worktree_copies(out, "%s worktrees %s" % (names[proj], rel), found)
     if not total_broad:
         add(out, "permissions", "all permission files", "OK", "no broad allow rule found")
+
+
+def broad(allow):
+    """{kind: number of rules} of the broad ones among these allow rules."""
+    hits = {}
+    for rule in allow:
+        for rx, kind in BROAD:
+            if rx.search(rule):
+                hits[kind] = hits.get(kind, 0) + 1
+    return hits
+
+
+def worktree_copies(out, label, copies):
+    """One row for the same file in the worktrees of a project: what is wrong in any of them, and in which."""
+    kinds, open_, servers, wrong = {}, set(), set(), set()
+    for name, d in copies:
+        for k in broad((d.get("permissions") or {}).get("allow") or []):
+            kinds[k] = kinds.get(k, 0) + 1
+            wrong.add(name)
+        if bypassed(d):
+            open_.add(name)
+        if d.get("enableAllProjectMcpServers"):
+            servers.add(name)
+    wrong |= open_ | servers
+    what = (["permission prompts bypassed in %d" % len(open_)] if open_ else []) + (
+        ["broad: " + ", ".join("%s in %d" % kv for kv in sorted(kinds.items()))] if kinds else []) + (
+        ["enableAllProjectMcpServers in %d" % len(servers)] if servers else [])
+    add(out, "permissions", label, "FAIL" if open_ else "WARN" if wrong else "OK", "%d of %d worktree copies%s" % (
+        len(wrong), len(copies), ": " + "; ".join(what)) if wrong else "%d worktree copies, none broad" % len(copies))
+    if wrong:
+        out[-1]["worktrees"] = sorted(wrong)
+    return sum(kinds.values())
 
 
 def prod_guards(out):
@@ -206,7 +262,7 @@ def secrets(out):
         import time
         cutoff = time.time() - OPTS.get("days", 30) * 86400
         targets += [p for p in glob.glob(os.path.join(CLAUDE, "projects", "*", "*.jsonl")) if os.path.getmtime(p) >= cutoff]
-    hits = 0
+    hits, copies = 0, {}
     for p in sorted(set(targets)):
         if p.endswith("security.py"):
             continue
@@ -214,13 +270,23 @@ def secrets(out):
         if not found:
             continue
         hits += len(found)
+        wt = WORKTREE.match(p)
+        lines = sorted({ln for ln, _ in found})
+        lines = ", ".join(str(x) for x in lines[:15]) + (" …" if len(lines) > 15 else "")
+        if wt:   # a secret has to go from every copy, but one line can name them all
+            copies.setdefault((wt.group(1), wt.group(3)), []).append(
+                (wt.group(2), "%s: lines %s" % (p.replace(HOME, "~"), lines), {k for _, k in found}))
+            continue
         kinds = {}
         for _, k in found:
             kinds[k] = kinds.get(k, 0) + 1
-        lines = sorted({ln for ln, _ in found})
-        add(out, "secrets", p.replace(HOME, "~"), "FAIL", "%d hit(s): %s; lines %s%s (values not shown)" % (
-            len(found), ", ".join("%s ×%d" % kv for kv in sorted(kinds.items())),
-            ", ".join(str(x) for x in lines[:15]), " …" if len(lines) > 15 else ""))
+        add(out, "secrets", p.replace(HOME, "~"), "FAIL", "%d hit(s): %s; lines %s (values not shown)" % (
+            len(found), ", ".join("%s ×%d" % kv for kv in sorted(kinds.items())), lines))
+    for (project, rel), found in sorted(copies.items()):
+        add(out, "secrets", "%s in %d worktree(s) of %s" % (rel, len(found), project.replace(HOME, "~")), "FAIL",
+            "%s; worktrees: %s (values not shown)" % (", ".join(sorted(set().union(*(k for _, _, k in found)))),
+                                                      ", ".join(w for w, _, _ in found)))
+        out[-1]["files"] = [where for _, where, _ in found]
     env = (load_json(os.path.join(CLAUDE, "settings.json")).get("env") or {})
     for k, v in env.items():
         if re.search(r"(?i)token|secret|password|api[_-]?key", k) and v:
@@ -281,7 +347,7 @@ def main():
     print("security: %d FAIL, %d WARN, %d OK" % (counts["FAIL"], counts["WARN"], counts["OK"]))
     for r in out:
         if r["status"] != "OK":
-            print("  %-4s %-12s %-44s %s" % (r["status"], r["area"], r["name"][:44], r["reason"][:200]))
+            print("  %-4s %-12s %-44s %s" % (r["status"], r["area"], r["name"], r["reason"][:240]))
     if a.run_dir:
         with open(os.path.join(a.run_dir, "security.json"), "w", encoding="utf-8") as fh:
             json.dump({"counts": counts, "checks": out}, fh, ensure_ascii=False, indent=2)

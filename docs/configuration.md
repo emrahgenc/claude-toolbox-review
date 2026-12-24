@@ -6,15 +6,37 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 `python3 -I <plugin>/skills/review/scripts/config.py` prints where the data folder is, which of your files exist, your own
 settings, and named folders that cannot be found. A file that is not valid JSON is ignored with a message.
 
-### Moving the data folder
+### Unattended rounds and permissions
 
-Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks before each write there,
-and allow rules do not change that. With the usual data folder you are asked when a round writes its report, and a round
-that runs while nobody is there may not be able to write it at all. Two ways out:
+A round that runs while nobody is there cannot answer a permission question: what would ask is refused, and the round goes
+on without it. In the normal permission mode Claude Code asks before each of these:
 
-- run unattended rounds in a permission mode that decides by itself (auto), or
-- keep the data elsewhere: set `"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"}` in `~/.claude/settings.json` and
-  move the old folder's content there. Choose a place outside any repository; the folder holds quotes of your work.
+1. **Starting the skill**, when the task's prompt is "Run the skill toolbox-review:scheduled". `claude -p
+   "/toolbox-review:scheduled"` (cron, launchd) starts it directly.
+2. **Writing the report.** Everything under a `.claude` folder is protected: Claude Code asks before each write there, and
+   allow rules do not change that. The usual data folder lies there. A folder elsewhere needs an allow rule.
+3. **Reading your components**, which lie outside the folder the task runs in.
+4. **Looking things up on the web**, in the outside scan of monthly and quarterly rounds. The first round is one of them.
+
+Two ways out:
+
+- run the task in a permission mode that decides by itself (auto), or
+- move the data folder out of `.claude` and allow what the round needs in `~/.claude/settings.json`:
+
+```json
+{"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"},
+ "permissions": {"allow": ["Skill(toolbox-review:scheduled)", "Edit(~/toolbox-review-data/**)",
+                           "Read(~/.claude/skills/**)", "Read(~/.claude/agents/**)", "Read(~/.claude/plugins/**)",
+                           "Read(~/.claude/CLAUDE.md)", "WebSearch", "WebFetch"]}}
+```
+
+These rules hold for every session, not only for the round. Leave out the last two and only the outside scan is missing. Add
+a `Read(…)` rule for each folder you named in `maintained` or `team_repos`. Without rules of their own, the review agents
+also do without your project memories (`~/.claude/projects/*/memory/**`), hook scripts and settings files; the sensors still
+check those.
+
+Move the old folder's content to the new place yourself. Choose one outside any repository; the folder holds quotes of
+your work.
 
 ## config.json
 
@@ -33,7 +55,7 @@ that runs while nobody is there may not be able to write it at all. Two ways out
 | `forge.host` | `""` | Self-hosted GitLab or GitHub Enterprise host. Empty = gitlab.com / github.com |
 | `prod_markers` | kubectl, helm, terraform, "prod … deploy/delete" | Regexes for commands that touch production; the security sensor checks they are guarded by a hook or deny rule |
 | `prod_guard_words` | `["kubectl", "prod"]` | Words that identify a guard (hook command or deny rule) for those commands |
-| `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes}` |
+| `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes, launchd_label}`. With `launchd_label` (macOS) the status file, not the age of the job's log, says whether that job is alive |
 | `evidence_folders` | `[]` | Folders of raw evidence (incident logs, exports) whose subfolders should not outlive their use: `{path, max_age_days}` (default 14); older subfolders are flagged for deletion |
 | `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round. You can choose more: the rest wait their turn |
 | `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |

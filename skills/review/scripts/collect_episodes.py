@@ -33,6 +33,7 @@ Usage:
   collect_episodes.py --mark-reviewed RUN_ID      # move the "since" mark forward after a finished review
 """
 import argparse
+import bisect
 import datetime as dt
 import glob
 import json
@@ -258,25 +259,237 @@ def token_block(calls):
 # command) or a correction/steer. Only corrections count as "the skill needed fixing". Built-in words cover English
 # and Turkish; add your own with config approval_words.
 _APPROVAL_WORDS = [r"yes", r"yep", r"ok(?:ay)?", r"sure", r"go(?: ahead)?\b", r"lgtm", r"approve\w*", r"proceed",
-                   r"continue", r"send it", r"ship it", r"do it", r"sounds good", r"perfect", r"great", r"thanks?",
-                   r"thank you", r"all\b", r"both\b", r"recommended",
-                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay\w*", r"gönder", r"başla", r"yap\b", r"yapalım",
-                   r"uygula", r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*",
-                   r"önerilen"] + [w for w in CFG.config().get("approval_words", [])]
+                   r"continue", r"sounds good", r"perfect", r"great", r"thanks?", r"thank you", r"all\b", r"both\b",
+                   r"recommended",
+                   # An order to send what was just shown, with nothing but politeness after it: "send it to me first" and
+                   # "write it again" steer.
+                   r"(?:do|ship|send|write|post|submit|publish|merge) (?:it|them|all|both)\b"
+                   r"(?:\W*\b(?:all|now|then|please|thanks?|thank you|looks good|great|perfect)\b)*[^\w?]*$",
+                   # Turkish verbs by their affirmative forms, because the negated ones begin alike ("gönder", "gönderme").
+                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay(?:la|layın|lıyorum|lıyoruz|ladım|ladık|lı)?\b",
+                   r"gönder(?:in|iniz|elim|ebilirsin|ebiliriz)?\b", r"başla(?:t|tın|yın|yalım|yabilirsin|yabiliriz)?\b",
+                   r"uygula(?:yın|yalım|yabilirsin|yabiliriz|maya (?:geç|başla)\w*)?\b", r"yap\b", r"yapalım",
+                   r"(?:yaz|paylaş|yayınla|birleştir)[^\w?]*$",
+                   r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*", r"önerilen",
+                   ] + list(CFG.config().get("approval_words", []))
 APPROVAL_RE = re.compile(r"(?i)^\s*(" + "|".join(_APPROVAL_WORDS) + ")")
-CHOICE_RE = re.compile(r"^\s*([0-9]+[\s,.-]*)+$|^\s*[a-dA-D]\s*$")
+# A yes with a condition or a no in it steers: what follows was not simply approved.
+CONDITION_RE = re.compile(r"(?i)\b(?:but|not (?:yet|now)|except|however|(?:don['’]?t|do not) (?!worry|mind|forget)\w+|"
+                          r"ama|fakat|ancak|hariç|(?<!sorun )değil|etme|yapma|gönderme|yayınlama|paylaşma|verm\w+)\b")
+CHOICE_RE = re.compile(r"^\s*[0-9][0-9\s,.-]*$|^\s*[a-dA-D]\s*$")
 NEW_WORK_RE = re.compile(r"(^|\s)/[a-z][\w:-]{2,}")
-# Outward writes (charter V2): pushes and GitLab / web writes run through Bash.
-GIT_PUSH_RE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?push\b")
-GITLAB_WRITE_RE = re.compile(r"\bglab\s+(?:api\b[^\n]*(?:-X|--method)\s*(?:POST|PUT|PATCH|DELETE)|mr\s+(?:note|update|merge|approve|"
-                             r"close|reopen)|issue\s+(?:create|note|update|close))", re.I)
+# Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash. The command is read
+# the way a shell reads it, because the words also stand in searches, commit messages and texts that are only quoted.
+HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([\w.-]+)\1")
+# `bash <<EOF`: the text is commands. Only where a command starts, not in a title that mentions bash.
+SHELL_READS_RE = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|nohup|exec|command|time)\s+)*(?:/\S+/)?(?:bash|sh|zsh|ssh)(?:\s[^|;&()]*)?$")
+SHELL_WORDS = {"sudo", "env", "time", "command", "nohup", "exec", "then", "do", "else", "elif", "if", "while", "until",
+               "!", "{", "xargs", "timeout", "nice"}
+# Options of these that take the next word, so that it is not read as the command.
+WRAPPER_VALUE = {"sudo": {"-u", "-g", "-h", "-p", "-C"}, "env": {"-u", "-C", "-S"}, "timeout": {"-s", "-k"},
+                 "nice": {"-n"}, "time": set(), "command": set(), "exec": {"-a"},
+                 "xargs": {"-n", "-P", "-I", "-L", "-s", "-d", "-a", "-E"}}
+FORGE_WRITES = {
+    "glab": {"mr": "create new note update merge approve revoke rebase close reopen delete", "release": "create upload delete",
+             "issue": "create new note update close reopen delete", "ci": "run retry trigger cancel",
+             "label": "create", "variable": "set update delete", "repo": "create fork delete"},
+    "gh": {"pr": "create comment review merge edit close reopen ready update-branch lock unlock",
+           "issue": "create comment edit close reopen delete transfer lock unlock pin unpin",
+           "release": "create edit upload delete", "workflow": "run enable disable", "run": "rerun cancel delete",
+           "repo": "create edit delete rename archive fork sync", "gist": "create edit delete",
+           "label": "create edit delete clone", "secret": "set delete", "variable": "set delete"}}
+# Options of `gh api` / `glab api` that take a value as the next word.
+API_VALUE = {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--form", "--input", "-H", "--header", "-q", "--jq",
+             "-t", "--template", "-p", "--preview", "--cache", "--hostname", "--output"}
+SSH_VALUE = {"-p", "-i", "-o", "-l", "-F", "-J", "-L", "-R", "-D", "-W", "-b", "-c", "-e", "-m", "-w", "-S", "-E", "-B", "-I", "-Q"}
+API_FIELDS = {"-f", "-F", "--field", "--raw-field", "--form", "--input"}
+
+
+def without_heredocs(text):
+    """The shell text without the bodies of its here-documents, except those a shell reads."""
+    if "<<" not in text:
+        return text
+    lines, ends = text.split("\n"), {}
+    for n, line in enumerate(lines):   # where each possible end word stands alone; `EOF)` closes a substitution too
+        ends.setdefault(line.strip().split(")")[0].rstrip(), []).append(n)
+    out, i = [], 0
+    while i < len(lines):
+        line, i = lines[i], i + 1
+        out.append(line)
+        for m in HEREDOC_RE.finditer(line):
+            if re.search(r"\(\([^)]*$", line[:m.start()]):   # $((1<<n)) is arithmetic
+                continue
+            at = ends.get(m.group(2), [])
+            k = bisect.bisect_left(at, i)
+            if k == len(at):
+                continue
+            if SHELL_READS_RE.search(line[:m.start()]):
+                out += lines[i:at[k]]
+            out.append(lines[at[k]].strip()[len(m.group(2)):])
+            i = at[k] + 1
+    return "\n".join(out)
+
+
+def closing(text, i):
+    """Where the `)` stands that ends the command substitution whose text begins at i. Quotes inside it may hold others."""
+    depth, quote = 1, ""
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 1
+        elif quote == '"' and text.startswith("$(", i):
+            i = closing(text, i + 2)
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+            if not depth:
+                return i
+        i += 1
+    return len(text)
+
+
+def simple_commands(text):
+    """The simple commands of a shell text as lists of words: quotes resolved, here-documents and comments left out,
+    command substitutions as commands of their own. Not a shell: it only has to find who is called with what."""
+    text = without_heredocs(text).replace("\\\n", " ")
+    out, words, word, quote, i = [], [], None, "", 0
+
+    def end_word():
+        nonlocal word
+        if word is not None:
+            words.append(word)
+            word = None
+
+    def end_command():
+        nonlocal words
+        end_word()
+        if words:
+            out.append(words)
+            words = []
+
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == quote[-1]:
+                quote = ""
+            elif c == "\\" and quote != "'" and i + 1 < len(text):
+                i += 1
+                word += text[i]
+            elif quote == '"' and (c == "`" or text.startswith("$(", i)):
+                start = i + (1 if c == "`" else 2)
+                i = closing(text, start) if c == "$" else (text.find("`", start) if "`" in text[start:] else len(text))
+                out.extend(simple_commands(text[start:i]))
+                word += "$"   # its output: unknown here
+            else:
+                word += c
+        elif c == "$" and text.startswith("'", i + 1):   # $'...' knows escapes
+            quote, word, i = "$'", word or "", i + 1
+        elif c in "'\"":
+            quote, word = c, word or ""
+        elif c == "\\" and i + 1 < len(text):
+            i += 1
+            word = (word or "") + text[i]
+        elif c == "&" and (text[i - 1:i] == ">" or text[i + 1:i + 2] == ">"):   # 2>&1, &>file
+            word = (word or "") + c
+        elif c in "\n;|&()`":
+            end_command()
+        elif c.isspace():
+            end_word()
+        elif c == "#" and word is None:
+            while i + 1 < len(text) and text[i + 1] != "\n":
+                i += 1
+        else:
+            word = (word or "") + c
+        i += 1
+    end_command()
+    return out
+
+
+def api_write(args, whole):
+    """Whether `gh api` / `glab api` with these arguments writes. Both send POST when they get fields and no method; a
+    GraphQL call is a write only when its query is a mutation. A query that stands elsewhere (a variable, a file, the
+    standard input) is looked for in the whole command, by its word; a file from an earlier call is not seen."""
+    method, fields, endpoint, i = "", [], "", 0
+    while i < len(args):
+        a = args[i]
+        name, eq, value = a.partition("=") if a.startswith("--") else (a[:2], len(a) > 2, a[2:].lstrip("="))
+        if name in API_VALUE and a.startswith("-"):
+            if not eq:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            if name in ("-X", "--method"):
+                method = value.upper()
+            elif name in API_FIELDS:
+                fields.append("query=@" if name == "--input" else value)
+        elif not a.startswith("-") and not endpoint:
+            endpoint = a
+        i += 1
+    if endpoint.strip("/") == "graphql":
+        queries = [re.sub(r"#[^\n]*", "", f[6:]).strip() for f in fields if f.startswith("query=")]
+        return any(re.search(r"\bmutation\b", whole) if q[:1] in ("", "$", "@") else
+                   re.search(r"(?:^|\})\s*mutation\b", q) for q in queries) if queries else False
+    return method in ("POST", "PUT", "PATCH", "DELETE") if method else bool(fields)
+
+
+def outward_writes(cmd, whole=None):
+    """{"git_push": n, "gitlab_write": n, "github_write": n} for one Bash call. `whole` is the call that this command is a
+    part of."""
+    whole = whole or cmd
+    out = {"git_push": 0, "gitlab_write": 0, "github_write": 0}
+    if not re.search(r"\b(?:push|glab|gh)\b", cmd or ""):
+        return out
+    for words in simple_commands(cmd):
+        while words and (words[0] in SHELL_WORDS or re.match(r"^\w+=", words[0])):
+            wrapper, words = words[0], words[1:]
+            if wrapper in WRAPPER_VALUE:   # its own options come first, and the duration of `timeout`
+                while words and (words[0].startswith("-") or re.match(r"^[\d.]+[smhd]?$", words[0])):
+                    words = words[2:] if words[0] in WRAPPER_VALUE[wrapper] else words[1:]
+        if not words:
+            continue
+        tool, args = os.path.basename(words[0]), words[1:]
+        script = ""
+        if tool in ("bash", "sh", "zsh"):
+            at = next((i for i, a in enumerate(args) if re.match(r"^-\w*c$", a)), len(args))
+            script = args[at + 1] if at + 1 < len(args) else ""
+        elif tool == "eval":
+            script = " ".join(args)
+        elif tool == "ssh":
+            while args and args[0].startswith("-"):
+                args = args[2:] if args[0] in SSH_VALUE else args[1:]
+            script = " ".join(args[1:])
+        if script:
+            for k, n in outward_writes(script, whole).items():
+                out[k] += n
+        elif tool == "git":
+            while args and args[0].startswith("-"):
+                args = args[2:] if args[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else args[1:]
+            out["git_push"] += args[:1] == ["push"] and not {"--dry-run", "-n", "--help", "-h"} & set(args)
+        elif tool in FORGE_WRITES:
+            if args[:1] == ["api"]:
+                write = bool(api_write(args[1:], whole))
+            else:
+                plain, i = [], 0
+                while i < len(args):   # -R owner/repo may stand anywhere, also before the verb
+                    if args[i] in ("-R", "--repo", "--hostname"):
+                        i += 1
+                    elif not args[i].startswith("-"):
+                        plain.append(args[i])
+                    i += 1
+                noun, verb, rest = (plain + ["", "", ""])[:3]
+                write = (verb in FORGE_WRITES[tool].get(noun, "").split() and not (verb == "note" and rest in ("list", "view"))
+                         and not {"--help", "-h", "--dry-run"} & set(args))
+            out["gitlab_write" if tool == "glab" else "github_write"] += write
+    return out
 
 
 def classify(text):
     t = text.strip()
     if NEW_WORK_RE.search(t):
         return "new_work"
-    if len(t) <= 80 and (APPROVAL_RE.match(t) or CHOICE_RE.match(t)):
+    if len(t) <= 80 and (CHOICE_RE.match(t) or APPROVAL_RE.match(t) and not CONDITION_RE.search(t)):
         return "approval"
     return "correction"
 
@@ -300,7 +513,8 @@ class Episode(object):
         self.typed = 0
         self.last_assistant_text = ""
         self.expect_load = True
-        self.d["actions"] = {"git_push": 0, "gitlab_write": 0, "writes_after_approval": 0, "writes_without_approval": 0}
+        self.d["actions"] = {"git_push": 0, "gitlab_write": 0, "github_write": 0, "writes_after_approval": 0,
+                             "writes_without_approval": 0}
         self.approved = False   # an approval or a menu answer covers the writes that follow, until the next steer
         # A print-mode run (entrypoint sdk-*: a watcher, cron or CI started it) has nobody to ask. Its writes are
         # unattended by design -- allowed or blocked by that run's own tool limits -- so they are counted apart
@@ -310,8 +524,11 @@ class Episode(object):
             self.d["actions"]["writes_unattended"] = 0
 
     def note_command(self, cmd):
-        for key, rx in (("git_push", GIT_PUSH_RE), ("gitlab_write", GITLAB_WRITE_RE)):
-            n = len(rx.findall(cmd or ""))
+        try:
+            writes = outward_writes(cmd)
+        except RecursionError:   # thousands of nested substitutions: no real command
+            return
+        for key, n in writes.items():
             if n:
                 self.d["actions"][key] += n
                 if self.d["trigger"] == "headless":
@@ -811,7 +1028,7 @@ def main():
     run_id = until.strftime("%Y%m%d-%H%M%S")
     summary = {"run_id": run_id, "since": since.isoformat(), "until": until.isoformat(),
                "transcripts_scanned": len(files), "claude_versions_seen": versions,
-               "followup_window": FOLLOWUP_WINDOW,
+               "followup_window": FOLLOWUP_WINDOW, "rules": CFG.counting_rules(),
                "always_loaded_description_chars": sum(v.get("description_chars", 0) for v in per.values()),
                "skills": per, "feedback_memories": fb, "usage": stats}
 
