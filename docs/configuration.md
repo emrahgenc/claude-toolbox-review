@@ -8,23 +8,30 @@ settings, and named folders that cannot be found. A file that is not valid JSON 
 
 ### Unattended rounds and permissions
 
-A round that runs while nobody is there cannot answer a permission question; what would ask is refused. Two things ask:
+A round that runs while nobody is there cannot answer a permission question: what would ask is refused, and the round goes
+on without it. In the normal permission mode Claude Code asks before each of these:
 
-1. **Starting the skill.** A task whose prompt is "Run the skill toolbox-review:scheduled" lets Claude start it, and Claude
-   Code asks before that. `claude -p "/toolbox-review:scheduled"` (cron, launchd) starts it directly.
-2. **Writing the report.** Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks
-   before each write there, and allow rules do not change that. The usual data folder lies there. A folder elsewhere needs
-   an allow rule, however the round was started.
+1. **Starting the skill**, when the task's prompt is "Run the skill toolbox-review:scheduled". `claude -p
+   "/toolbox-review:scheduled"` (cron, launchd) starts it directly.
+2. **Writing the report.** Everything under a `.claude` folder is protected: Claude Code asks before each write there, and
+   allow rules do not change that. The usual data folder lies there. A folder elsewhere needs an allow rule.
+3. **Reading your components**, which lie outside the folder the task runs in.
+4. **Looking things up on the web**, in the outside scan of monthly and quarterly rounds. The first round is one of them.
 
 Two ways out:
 
 - run the task in a permission mode that decides by itself (auto), or
-- allow exactly these two things in `~/.claude/settings.json`, with the data folder moved out of `.claude`:
+- move the data folder out of `.claude` and allow what the round needs in `~/.claude/settings.json`:
 
 ```json
 {"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"},
- "permissions": {"allow": ["Skill(toolbox-review:scheduled)", "Edit(~/toolbox-review-data/**)"]}}
+ "permissions": {"allow": ["Skill(toolbox-review:scheduled)", "Edit(~/toolbox-review-data/**)",
+                           "Read(~/.claude/skills/**)", "Read(~/.claude/agents/**)", "Read(~/.claude/plugins/**)",
+                           "Read(~/.claude/CLAUDE.md)", "WebSearch", "WebFetch"]}}
 ```
+
+These rules hold for every session, not only for the round. Leave out the last two and only the outside scan is missing. Add
+a `Read(…)` rule for each folder you named in `maintained` or `team_repos`.
 
 Move the old folder's content to the new place yourself. Choose one outside any repository; the folder holds quotes of
 your work.

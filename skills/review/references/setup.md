@@ -21,9 +21,10 @@
    setup are on this machine only. The prompt is "Run the skill toolbox-review:scheduled", **not**
    `/toolbox-review:review --scheduled`: that skill starts only when a person types it, and a task that names it gets the
    words instead of the skill. (`claude -p "/toolbox-review:scheduled"` counts as typed.) A task from an earlier setup
-   that still does: offer to correct its prompt. Say that scheduled runs only write a report, and that a round with
-   nobody to answer ends at the first permission question: Claude Code asks before Claude starts the skill, and before
-   every write under a `.claude` folder, whatever the allow rules. So the task needs a permission mode that decides by
-   itself (auto), or two allow rules and the data folder elsewhere: `${CLAUDE_PLUGIN_ROOT}/docs/configuration.md`,
-   "Unattended rounds and permissions". The choice is the user's; do not change their settings for it.
+   that still does: offer to correct its prompt. Say that scheduled runs only write a report, and that whatever
+   asks for permission is refused when nobody can answer: starting the skill, reading files outside the task's folder, the
+   web scan, and every write under a `.claude` folder, whatever the allow rules. So the task needs a permission mode that
+   decides by itself (auto), or the data folder elsewhere and a few allow rules:
+   `${CLAUDE_PLUGIN_ROOT}/docs/configuration.md`, "Unattended rounds and permissions". The choice is the user's; do not
+   change their settings for it.
 6. Ask the user to read and adjust `CHARTER.md` §2, §5 and §10; the first round will ask "charter questions" anyway.

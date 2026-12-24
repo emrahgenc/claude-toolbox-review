@@ -95,12 +95,13 @@ WORKTREE = re.compile(r"^(.*)/\.claude/worktrees/([^/]+)/(.*)$")
 
 
 def short_names(folders):
-    """{folder: its name, with as many parent folders as it takes to tell it from the others}."""
+    """{folder: its name, with as many parent folders as it takes to tell it from the others and from the user's own}."""
     tail = lambda f, n: os.sep.join(f.strip(os.sep).split(os.sep)[-n:])
     out = {}
     for f in folders:
         n = 1
-        while n < f.count(os.sep) and any(o != f and tail(o, n) == tail(f, n) for o in folders):
+        while n < f.count(os.sep) and (
+                tail(f, n) == "user" or any(o != f and tail(o, n) == tail(f, n) for o in folders)):
             n += 1
         out[f] = tail(f, n)
     return out
@@ -142,7 +143,7 @@ def permissions(out):
         base = os.path.basename(path)
         wt = WORKTREE.match(path)
         if wt:
-            copies.setdefault((proj, base), []).append((wt.group(2), d))
+            copies.setdefault((proj, wt.group(3)), []).append((wt.group(2), d))
             continue
         label = "%s %s" % (names[proj] if proj else "user", base)
         perms = d.get("permissions") or {}
@@ -164,8 +165,9 @@ def permissions(out):
         if isinstance(am, dict):
             add(out, "permissions", label + " autoMode", "OK", "allow %d, soft_deny %d, environment %d" % (
                 len(am.get("allow") or []), len(am.get("soft_deny") or []), len(am.get("environment") or [])))
-    for (proj, base), found in sorted(copies.items()):
-        total_broad += worktree_copies(out, "%s worktrees %s" % (names[proj], base), found)
+    for (proj, rel), found in sorted(copies.items(), key=lambda kv: kv[0]):
+        rel = os.path.basename(rel) if os.path.dirname(rel) == ".claude" else rel
+        total_broad += worktree_copies(out, "%s worktrees %s" % (names[proj], rel), found)
     if not total_broad:
         add(out, "permissions", "all permission files", "OK", "no broad allow rule found")
 

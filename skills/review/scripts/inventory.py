@@ -354,9 +354,8 @@ def loaded_from_home():
     """(skills, agents) that enter every session from ~/.claude, whatever the config says is maintained. A plugin's source
     folder and extra_*_dirs are not among them: such a plugin loads through its installed copy (counted with the plugins),
     a project's components only in that project."""
-    found = {"maintained": {"auto_discover": True}}
-    return ([skill_entry(p) for p in CFG.personal_skills(found).values()],
-            [agent_entry(p) for p in CFG.personal_agents(found).values()])
+    return ([skill_entry(p) for p in CFG.personal_skills(CFG.AT_HOME).values()],
+            [agent_entry(p) for p in CFG.personal_agents(CFG.AT_HOME).values()])
 
 
 def main():

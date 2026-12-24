@@ -31,9 +31,10 @@ not decide; you return recommendations with evidence.
 - "Fixed after merge" in `git.json` is a **heuristic**: a later commit that touches the same files within a few days and
   looks like a fix. Do not judge on it alone; read it with review threads and failed pipelines.
 - `review_threads` are resolvable comments opened by others; most show a review round, not a defect.
-- `failed_same_commit_passed` counts failures where the same commit passed in another run: the machine or a flaky test, not
-  the change. Leave them out when you judge quality; many of them are a finding of their own. On GitLab a job retried
-  inside its pipeline is not visible here, so the real number can be higher.
+- `failed_same_commit_passed` counts failures that passed on the same commit when they ran again (GitHub: the same check;
+  GitLab: another pipeline): the machine or a flaky test, not the change. Leave them out when you judge quality; many of
+  them are a finding of their own. On GitLab a job retried inside its pipeline is not visible here, so the real number can
+  be higher.
 - With a small sample (say 11 merge requests) say so plainly; write observations, not trends.
 - Without `forge.json` (no forge configured) work from `git.json` and episodes and say what could not be measured.
 

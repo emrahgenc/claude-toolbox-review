@@ -33,6 +33,7 @@ Usage:
   collect_episodes.py --mark-reviewed RUN_ID      # move the "since" mark forward after a finished review
 """
 import argparse
+import bisect
 import datetime as dt
 import glob
 import json
@@ -258,24 +259,34 @@ def token_block(calls):
 # command) or a correction/steer. Only corrections count as "the skill needed fixing". Built-in words cover English
 # and Turkish; add your own with config approval_words.
 _APPROVAL_WORDS = [r"yes", r"yep", r"ok(?:ay)?", r"sure", r"go(?: ahead)?\b", r"lgtm", r"approve\w*", r"proceed",
-                   r"continue", r"sounds good", r"perfect", r"great", r"thanks?",
-                   # an order to send what was just shown, and nothing more: "send it to me first" steers
-                   r"(?:do|ship|send|write|post|submit|publish|merge) (?:it|them|all|both)(?: all| now| please)*(?=[\s.!]*$)",
-                   r"thank you", r"all\b", r"both\b", r"recommended",
-                   # not the negated verbs: "gönderme" is "do not send"
-                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay(?!la(?:ma|mı))\w*", r"gönder(?!me)\w*",
-                   r"başla(?!ma)\w*", r"yap\b", r"yapalım", r"uygula(?!ma)\w*", r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*",
-                   r"önerilen", r"(?:yaz|paylaş|yayınla|birleştir)(?=[\s.!]*$)"] + [w for w in CFG.config().get("approval_words", [])]
+                   r"continue", r"sounds good", r"perfect", r"great", r"thanks?", r"thank you", r"all\b", r"both\b",
+                   r"recommended",
+                   # An order to send what was just shown, with nothing but politeness after it: "send it to me first" and
+                   # "write it again" steer.
+                   r"(?:do|ship|send|write|post|submit|publish|merge) (?:it|them|all|both)\b"
+                   r"(?:\W*\b(?:all|now|then|please|thanks?|thank you|looks good|great|perfect)\b)*[^\w?]*$",
+                   # Turkish verbs by their affirmative forms, because the negated ones begin alike ("gönder", "gönderme").
+                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay(?:la|layın|lıyorum|lıyoruz|ladım|ladık|lı)?\b",
+                   r"gönder(?:in|iniz|elim|ebilirsin|ebiliriz)?\b", r"başla(?:t|tın|yın|yalım|yabilirsin|yabiliriz)?\b",
+                   r"uygula(?:yın|yalım|yabilirsin|yabiliriz|maya (?:geç|başla)\w*)?\b", r"yap\b", r"yapalım",
+                   r"(?:yaz|paylaş|yayınla|birleştir)[^\w?]*$",
+                   r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*", r"önerilen",
+                   ] + list(CFG.config().get("approval_words", []))
 APPROVAL_RE = re.compile(r"(?i)^\s*(" + "|".join(_APPROVAL_WORDS) + ")")
+# A yes with a condition or a no in it steers: what follows was not simply approved.
+CONDITION_RE = re.compile(r"(?i)\b(?:but|not yet|(?:don['’]?t|do not) (?:push|send|merge|post|publish|submit|commit|write|do)|"
+                          r"ama|fakat|ancak|değil|etme|yapma|gönderme|verm\w+)\b")
 CHOICE_RE = re.compile(r"^\s*[0-9][0-9\s,.-]*$|^\s*[a-dA-D]\s*$")
 NEW_WORK_RE = re.compile(r"(^|\s)/[a-z][\w:-]{2,}")
 # Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash. The command is read
 # the way a shell reads it, because the words also stand in searches, commit messages and texts that are only quoted.
-HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:.*?\n)??[ \t]*\2[ \t]*(?=\n|\)|$)", re.S)
+HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([\w.-]+)\1")
+SHELL_READS_RE = re.compile(r"(?<![\w.-])(?:bash|sh|zsh|ssh)['\"]?(?:\s[^|;&]*)?$")   # `bash <<EOF`: the text is commands
 SHELL_WORDS = {"sudo", "env", "time", "command", "nohup", "exec", "then", "do", "else", "elif", "if", "while", "until",
-               "!", "{", "xargs", "timeout"}
+               "!", "{", "xargs", "timeout", "nice"}
 # Options of these that take the next word, so that it is not read as the command.
 WRAPPER_VALUE = {"sudo": {"-u", "-g", "-h", "-p", "-C"}, "env": {"-u", "-C", "-S"}, "timeout": {"-s", "-k"},
+                 "nice": {"-n"}, "time": set(), "command": set(), "exec": {"-a"},
                  "xargs": {"-n", "-P", "-I", "-L", "-s", "-d", "-a", "-E"}}
 FORGE_WRITES = {
     "glab": {"mr": "create new note update merge approve revoke rebase close reopen delete", "release": "create upload delete",
@@ -289,13 +300,60 @@ FORGE_WRITES = {
 # Options of `gh api` / `glab api` that take a value as the next word.
 API_VALUE = {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--form", "--input", "-H", "--header", "-q", "--jq",
              "-t", "--template", "-p", "--preview", "--cache", "--hostname", "--output"}
+SSH_VALUE = {"-p", "-i", "-o", "-l", "-F", "-J", "-L", "-R", "-D", "-W", "-b", "-c", "-e", "-m", "-w", "-S", "-E", "-B", "-I", "-Q"}
 API_FIELDS = {"-f", "-F", "--field", "--raw-field", "--form", "--input"}
+
+
+def without_heredocs(text):
+    """The shell text without the bodies of its here-documents, except those a shell reads."""
+    if "<<" not in text:
+        return text
+    lines, ends = text.split("\n"), {}
+    for n, line in enumerate(lines):   # where each possible end word stands alone; `EOF)` closes a substitution too
+        ends.setdefault(line.strip().split(")")[0].rstrip(), []).append(n)
+    out, i = [], 0
+    while i < len(lines):
+        line, i = lines[i], i + 1
+        out.append(line)
+        for m in HEREDOC_RE.finditer(line):
+            if re.search(r"\(\([^)]*$", line[:m.start()]):   # $((1<<n)) is arithmetic
+                continue
+            at = ends.get(m.group(2), [])
+            k = bisect.bisect_left(at, i)
+            if k == len(at):
+                continue
+            if SHELL_READS_RE.search(line[:m.start()]):
+                out += lines[i:at[k]]
+            out.append(lines[at[k]].strip()[len(m.group(2)):])
+            i = at[k] + 1
+    return "\n".join(out)
+
+
+def closing(text, i):
+    """Where the `)` stands that ends the command substitution whose text begins at i. Quotes inside it may hold others."""
+    depth, quote = 1, ""
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 1
+        elif quote == '"' and text.startswith("$(", i):
+            i = closing(text, i + 2)
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+            if not depth:
+                return i
+        i += 1
+    return len(text)
 
 
 def simple_commands(text):
     """The simple commands of a shell text as lists of words: quotes resolved, here-documents and comments left out,
     command substitutions as commands of their own. Not a shell: it only has to find who is called with what."""
-    text = HEREDOC_RE.sub(r"\3", text.replace("\\\n", " "))
+    text = without_heredocs(text).replace("\\\n", " ")
     out, words, word, quote, i = [], [], None, "", 0
 
     def end_word():
@@ -314,20 +372,20 @@ def simple_commands(text):
     while i < len(text):
         c = text[i]
         if quote:
-            if c == quote:
+            if c == quote[-1]:
                 quote = ""
-            elif c == "\\" and quote == '"' and i + 1 < len(text):
+            elif c == "\\" and quote != "'" and i + 1 < len(text):
                 i += 1
                 word += text[i]
-            elif quote == '"' and text.startswith("$(", i):
-                depth, j = 1, i + 2
-                while j < len(text) and depth:
-                    depth += {"(": 1, ")": -1}.get(text[j], 0)
-                    j += 1
-                out.extend(simple_commands(text[i + 2:j - 1]))
-                i = j - 1
+            elif quote == '"' and (c == "`" or text.startswith("$(", i)):
+                start = i + (1 if c == "`" else 2)
+                i = closing(text, start) if c == "$" else (text.find("`", start) if "`" in text[start:] else len(text))
+                out.extend(simple_commands(text[start:i]))
+                word += "$"   # its output: unknown here
             else:
                 word += c
+        elif c == "$" and text.startswith("'", i + 1):   # $'...' knows escapes
+            quote, word, i = "$'", word or "", i + 1
         elif c in "'\"":
             quote, word = c, word or ""
         elif c == "\\" and i + 1 < len(text):
@@ -349,9 +407,10 @@ def simple_commands(text):
     return out
 
 
-def api_write(args):
+def api_write(args, whole):
     """Whether `gh api` / `glab api` with these arguments writes. Both send POST when they get fields and no method; a
-    GraphQL call is a write only when its query is a mutation."""
+    GraphQL call is a write only when its query is a mutation. A query that stands elsewhere (a variable, a file, the
+    standard input) is looked for in the whole command."""
     method, fields, endpoint, i = "", [], "", 0
     while i < len(args):
         a = args[i]
@@ -363,17 +422,21 @@ def api_write(args):
             if name in ("-X", "--method"):
                 method = value.upper()
             elif name in API_FIELDS:
-                fields.append(value)
+                fields.append("query=@" if name == "--input" else value)
         elif not a.startswith("-") and not endpoint:
             endpoint = a
         i += 1
     if endpoint.strip("/") == "graphql":
-        return any(re.match(r"query=(?:\s|#[^\n]*\n)*mutation\b", f) for f in fields)
+        queries = [re.sub(r"#[^\n]*", "", f[6:]).strip() for f in fields if f.startswith("query=")]
+        return any(re.search(r"\bmutation\b", whole) if q[:1] in ("", "$", "@") else
+                   re.search(r"(?:^|\})\s*mutation\b", q) for q in queries) if queries else False
     return method in ("POST", "PUT", "PATCH", "DELETE") if method else bool(fields)
 
 
-def outward_writes(cmd):
-    """{"git_push": n, "gitlab_write": n, "github_write": n} for one Bash call."""
+def outward_writes(cmd, whole=None):
+    """{"git_push": n, "gitlab_write": n, "github_write": n} for one Bash call. `whole` is the call that this command is a
+    part of."""
+    whole = whole or cmd
     out = {"git_push": 0, "gitlab_write": 0, "github_write": 0}
     if not re.search(r"\b(?:push|glab|gh)\b", cmd or ""):
         return out
@@ -386,8 +449,18 @@ def outward_writes(cmd):
         if not words:
             continue
         tool, args = os.path.basename(words[0]), words[1:]
-        if tool in ("bash", "sh", "zsh") and len(args) > 1 and re.match(r"^-\w*c$", args[0]):
-            for k, n in outward_writes(args[1]).items():
+        script = ""
+        if tool in ("bash", "sh", "zsh"):
+            at = next((i for i, a in enumerate(args) if re.match(r"^-\w*c$", a)), len(args))
+            script = args[at + 1] if at + 1 < len(args) else ""
+        elif tool == "eval":
+            script = " ".join(args)
+        elif tool == "ssh":
+            while args and args[0].startswith("-"):
+                args = args[2:] if args[0] in SSH_VALUE else args[1:]
+            script = " ".join(args[1:])
+        if script:
+            for k, n in outward_writes(script, whole).items():
                 out[k] += n
         elif tool == "git":
             while args and args[0].startswith("-"):
@@ -395,7 +468,7 @@ def outward_writes(cmd):
             out["git_push"] += args[:1] == ["push"] and not {"--dry-run", "-n", "--help", "-h"} & set(args)
         elif tool in FORGE_WRITES:
             if args[:1] == ["api"]:
-                write = api_write(args[1:])
+                write = bool(api_write(args[1:], whole))
             else:
                 plain, i = [], 0
                 while i < len(args):   # -R owner/repo may stand anywhere, also before the verb
@@ -415,7 +488,7 @@ def classify(text):
     t = text.strip()
     if NEW_WORK_RE.search(t):
         return "new_work"
-    if len(t) <= 80 and (APPROVAL_RE.match(t) or CHOICE_RE.match(t)):
+    if len(t) <= 80 and (CHOICE_RE.match(t) or APPROVAL_RE.match(t) and not CONDITION_RE.search(t)):
         return "approval"
     return "correction"
 
@@ -450,7 +523,11 @@ class Episode(object):
             self.d["actions"]["writes_unattended"] = 0
 
     def note_command(self, cmd):
-        for key, n in outward_writes(cmd).items():
+        try:
+            writes = outward_writes(cmd)
+        except RecursionError:   # thousands of nested substitutions: no real command
+            return
+        for key, n in writes.items():
             if n:
                 self.d["actions"][key] += n
                 if self.d["trigger"] == "headless":

@@ -164,7 +164,7 @@ def github(host, since, ai_rx):
         check = lambda r: ((r.get("check_suite") or {}).get("id"), r.get("name") or "?")   # two workflows may share a name
         bad = [check(r) for r in runs if r.get("conclusion") in failing]
         good = {check(r) for r in runs if r.get("conclusion") == "success"}
-        last = {check(r): r.get("conclusion") for r in runs}
+        last = {check(r): r.get("conclusion") for r in runs if r.get("conclusion") in failing + ("success",)}
         rows.append({
             "ref": "%s#%s" % (repo, n), "title": (it.get("title") or "")[:80],
             "state": "merged" if pr.get("merged_at") else it.get("state"), "created_at": it.get("created_at"),

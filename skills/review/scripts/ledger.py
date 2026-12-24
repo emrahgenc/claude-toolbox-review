@@ -261,12 +261,20 @@ def cmd_target(a):
     run_dir = os.path.join(DATA, "runs", a.baseline_run)
     before = parse_iso(a.before or r.get("applied_at"))
     base, n = m.compute(run_dir, a.name, before=before)
+    if not n and not a.before and r.get("applied_at"):
+        # A target set again after the change (another way of counting): from here on, not from before the change.
+        base, n = m.compute(run_dir, a.name)
+        if n:
+            print("%s: no runs from before the change in %s; the baseline is what came after it" % (r["id"], a.baseline_run))
     r["target_metric"] = {"name": a.name, "baseline": base, "baseline_n": n, "baseline_run": a.baseline_run,
                           "goal": parse_value(a.goal), "direction": a.direction, "rule": m.counted_with(run_dir, a.name)}
     if a.name.startswith("skill:"):   # everything else is one reading per run and needs no minimum
         r["target_metric"]["min_n"] = a.min_n
     save(db)
     print("%s target %s: baseline %s (n=%s) -> goal %s (%s)" % (r["id"], a.name, base, n, a.goal, a.direction))
+    if base is None:
+        print("WARNING: nothing to measure in %s: later rounds can only say whether the goal is met, not whether it got "
+              "worse" % a.baseline_run)
 
 
 def target_verdict(r, run_dir, m):
@@ -277,11 +285,12 @@ def target_verdict(r, run_dir, m):
     note, comparable = "", tm.get("rule") == m.counted_with(run_dir, tm["name"])
     if not comparable:
         # Counted differently now: count the baseline again the same way, so the new rule is not mistaken for an
-        # improvement. Where that is impossible there is no verdict.
+        # improvement. Where that is impossible
+        # (retention deletes the episodes and keeps the folder) there is no verdict.
         base_dir = os.path.join(DATA, "runs", tm.get("baseline_run") or "-")
-        if m.recountable(tm["name"]) and os.path.isdir(base_dir):
-            base, _ = m.compute(base_dir, tm["name"], before=after)
-            comparable, note = True, " (baseline recounted with the current rule)"
+        again = m.compute(base_dir, tm["name"], before=after)[0] if m.recountable(tm["name"]) else None
+        if again is not None:
+            base, comparable, note = again, True, " (baseline recounted with the current rule)"
         else:
             note = " (counted differently than the baseline: no verdict; set the target again with a goal for the new count)"
     if cur is None and tm["name"].startswith("skill:"):

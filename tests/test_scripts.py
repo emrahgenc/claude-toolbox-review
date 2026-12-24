@@ -329,7 +329,30 @@ class OutwardWritesTest(unittest.TestCase):
             ("git push", (1, 0, 0)), ("git -C '/my repo' push origin main", (1, 0, 0)), ("git --no-pager push", (1, 0, 0)),
             ('git -c user.name="A B" push', (1, 0, 0)), ("git stash push -m x", (0, 0, 0)), ("git push -n", (0, 0, 0)),
             ("git push \\\n --dry-run", (0, 0, 0)), ("git log --grep push", (0, 0, 0)), ("bash -lc 'git push'", (1, 0, 0)),
-            ("sudo -u me git push", (1, 0, 0)), ("timeout 60 git push 2>&1 | tail -2", (1, 0, 0))))
+            ("sudo -u me git push", (1, 0, 0)), ("timeout 60 git push 2>&1 | tail -2", (1, 0, 0)),
+            ("bash -euo pipefail -c 'git push'", (1, 0, 0)), ("nice -n 5 git push", (1, 0, 0)), ("eval 'git push'", (1, 0, 0)),
+            ("ssh -p 22 host 'cd app && git push'", (1, 0, 0)), ("bash <<'EOF'\ngit push\nEOF", (1, 0, 0)),
+            ('echo "`git push`"', (1, 0, 0))))
+
+    def test_a_mutation_is_found_wherever_the_query_stands(self):
+        self.writes((
+            ("QUERY='mutation($id: ID!) { resolve }'\ngh api graphql -f query=\"$QUERY\"", (0, 0, 1)),
+            ("QUERY='query { viewer }'\ngh api graphql -f query=\"$QUERY\"", (0, 0, 0)),
+            ("gh api graphql -f query=\"$(cat <<'EOF'\nmutation { a }\nEOF\n)\"", (0, 0, 1)),
+            ("cat > m.graphql <<'EOF'\nmutation { a }\nEOF\ngh api graphql -F query=@m.graphql", (0, 0, 1)),
+            ("gh api graphql --input - <<'EOF'\n{\"query\": \"mutation { a }\"}\nEOF", (0, 0, 1)),
+            ("gh api graphql -f query=$'mutation {\\n a }'", (0, 0, 1)),
+            ("gh api graphql -f query='fragment F on X { id } mutation { a }'", (0, 0, 1)),
+            ("gh api graphql -f query='# no mutation here\nquery { a }'", (0, 0, 0))))
+
+    def test_what_stands_after_a_text_is_still_read(self):
+        self.writes((
+            ("N=\"$(grep -c 'foo(' a.py)\"\ngit push", (1, 0, 0)),
+            ('git commit -m "$(printf "1) foo\\n2) bar")" && git push', (1, 0, 0)),
+            ("V=\"$(sed -n 's/.*version(\"//p' f)\"\ngit push origin \"$V\"", (1, 0, 0)),
+            ("cat <<'END-MSG'\nit's done; git push\nEND-MSG\ngit push", (1, 0, 0)),
+            ("cat <<\\EOF\nit's done\nEOF\ngit push", (1, 0, 0)),
+            ("x=$((1<<n))\ngit push\nn", (1, 0, 0)), ("cat <<< 'a'\ngit push\na", (1, 0, 0))))
 
     def test_commands_that_are_only_text_do_not_count(self):
         self.writes((
@@ -340,18 +363,21 @@ class OutwardWritesTest(unittest.TestCase):
 
     def test_a_long_command_is_read_quickly(self):
         start = time.time()
-        for part, n in (("git push ", 4000), ("git -c ", 4000), ("<<A\n", 3000), ('"$(', 900), ("1", 60)):
+        for part, n in (("git push ", 4000), ("git -c ", 4000), ("<<A\n", 3000), ("a << b; ", 30000), ('"$(', 300), ("1", 60)):
             self.c.outward_writes("gh " + part * n)
             self.c.classify(part * n + "x")
         self.assertLess(time.time() - start, 5)
 
     def test_an_order_to_send_is_an_approval_and_a_condition_is_not(self):
         for text in ("write it", "post them all", "merge it now please.", "do it", "yaz", "hepsini yaz", "birleştir.",
-                     "gönderelim", "başlayalım", "onaylıyorum", "uygula", "1, 3", "b"):
+                     "gönderelim", "başlayalım", "onaylıyorum", "uygula", "1, 3", "b", "do it, thanks", "ship it, looks good",
+                     "send it \U0001F44D", "do it then", "uygulamaya geç", "devam edelim", "evet"):
             self.assertEqual(self.c.classify(text), "approval", text)
         for text in ("write the report again", "merge the two tables", "yaz ama daha kısa olsun", "send it to me first",
                      "merge it but fix the title first", "write it again, but shorter", "merge all three files into one",
-                     "gönderme", "başlama", "uygulama", "onaylamıyorum", "1, 3 but not 4"):
+                     "gönderme", "başlama", "uygulama", "onaylamıyorum", "1, 3 but not 4", "yes, but fix the title first",
+                     "ok but don't push", "gönder ama önce başlığı düzelt", "devam etme", "başlatma", "onay vermiyorum",
+                     "gönderilmesin", "send it?"):
             self.assertEqual(self.c.classify(text), "correction", text)
 
 
@@ -433,6 +459,7 @@ class SetupTest(unittest.TestCase):
         src = self.plugin()
         self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
         fakehome.write(os.path.join(src, "README.md"), "Not loaded by any session.\n")
+        fakehome.write(os.path.join(src, "tests", "test_x.py"), "pass\n")
         self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
         fakehome.write(os.path.join(src, "skills", "ask", "SKILL.md"), fakehome.skill_md("ask", "Better."))
         fakehome.write(os.path.join(src, "skills", "new", "SKILL.md"), fakehome.skill_md("new", "Not in git yet."))
@@ -448,10 +475,17 @@ class SetupTest(unittest.TestCase):
         task("bad", "Run /tool:typed --weekly and report.")
         task("wordy", "Run the skill tool:typed --weekly.")
         task("quoted", 'Use the skill "tool:typed".')
+        fakehome.write(os.path.join(self.claude, "skills", "hidden-one", "SKILL.md"), self.TYPED_ONLY % ("hidden-one", "x"))
+        with open(os.path.join(self.paths["data"], "config.json"), encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        cfg["maintained"]["exclude"] = ["hidden-one"]    # not maintained, but a task can name it all the same
+        fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps(cfg))
+        task("before", "Run the hidden-one skill.")
+        task("named", "Start `hidden-one` and report.")
         task("good", "Run /tool:ask. Notes are in ~/notes/tool:typed and /tool:typed-notes.")
         rows = {c["name"].split()[-1]: c for c in self.rows("health", "scheduled task")}
         self.assertEqual({k: c["status"] for k, c in rows.items()},
-                         {"bad": "WARN", "wordy": "WARN", "quoted": "WARN", "good": "OK"})
+                         {"bad": "WARN", "wordy": "WARN", "quoted": "WARN", "before": "WARN", "named": "WARN", "good": "OK"})
         self.assertIn("/tool:typed", rows["bad"]["reason"])
 
     def test_files_that_come_and_go_are_not_stale_paths(self):
@@ -501,6 +535,19 @@ class SetupTest(unittest.TestCase):
         self.assertNotIn("broad:", bypass["reason"])   # that word is counted as a broad rule
         out = run("metrics.py", [self.out, "security:broad_permission_files"], self.env).stdout
         self.assertEqual(out.split(), ["2", "1"])      # the user's own settings and b/app
+
+    def test_a_settings_file_deeper_in_a_worktree_has_its_own_row(self):
+        app, user = os.path.join(self.tmp, "a", "app"), os.path.join(self.tmp, "b", "user")
+        tree = os.path.join(app, ".claude", "worktrees", "one")
+        self.settings(tree, allow=["Bash(ls:*)"])
+        self.settings(os.path.join(tree, "sub"), allow=["Bash(*)"])
+        fakehome.write(os.path.join(user, ".claude", "settings.json"), json.dumps({"permissions": {"allow": ["Bash(*)"]}}))
+        fakehome.write(os.path.join(self.env["HOME"], ".claude.json"),
+                       json.dumps({"projects": {app: {}, os.path.join(tree, "sub"): {}, user: {}}}))
+        rows = {c["name"]: c["status"] for c in self.sensor("security")[0]["checks"] if c["area"] == "permissions"}
+        self.assertEqual(rows["app worktrees settings.local.json"], "OK")
+        self.assertEqual(rows["app worktrees sub/.claude/settings.local.json"], "WARN")
+        self.assertEqual(rows["b/user settings.json"], "WARN")    # a project that happens to be called "user"
 
     def test_a_watcher_speaks_for_its_quiet_job(self):
         job = {"Label": "claude.demo", "ProgramArguments": ["/bin/sh"], "StartInterval": 60,
@@ -576,6 +623,9 @@ print(json.dumps(hit[0]))
         self.assertEqual(d["total"]["failed_jobs"], [["test", 1], ["unit", 1]])
         d, _ = self.rows("github", found + [[checks, {"check_runs": runs[:3]}]])
         self.assertEqual(d["mrs"][0]["last_pipeline"], "success")
+        again = [run_(1, 1, "unit", "failure"), run_(2, 1, "unit", "cancelled"), run_(3, 1, "unit", None)]
+        d, _ = self.rows("github", found + [[checks, {"check_runs": again}]])
+        self.assertEqual(d["mrs"][0]["last_pipeline"], "failed")     # cancelled or still running says nothing
 
 
 class TextsTest(unittest.TestCase):
@@ -1973,9 +2023,45 @@ class LedgerRuleChangeTest(unittest.TestCase):
         old = self.old_run()                                            # both counted the old way: they compare
         self.assertIn("REGRESSED", self.check_target(old, "skill:demo-skill:pushes_per_episode"))
 
+    def test_a_baseline_whose_episodes_are_gone_is_not_called_recounted(self):
+        home = self.old_run()
+        measure = "skill:demo-skill:corrections_per_episode"
+        out = self.check_target(home, measure, baseline=0.5, goal=1, baseline_run="20261001-000000", rule="followup-window-3")
+        self.assertIn("goal met", out)
+        self.assertIn("0.5 ->", out)                                    # the number that was recorded, not None
+        os.makedirs(os.path.join(home[1]["data"], "runs", "20261001-000000"))    # retention keeps the folder
+        again = self.check_target(home, measure, baseline=0.5, goal=1, baseline_run="20261001-000000", rule="followup-window-3")
+        self.assertEqual(again, out)
+
+    def test_a_target_set_again_after_the_change_gets_a_baseline(self):
+        home = self.old_run(load_config_module().counting_rules())
+        measure = "skill:demo-skill:writes_without_approval"
+        self.check_target(home, measure)
+        out = run("ledger.py", ["target", "T1", measure, "--goal", "1", "--baseline-run", "20261101-000000", "--min-n", "1"],
+                  home[0]).stdout
+        self.assertIn("baseline 4 (n=1)", out)
+        self.assertIn("no runs from before the change", out)
+        self.assertNotIn("no verdict", run("ledger.py", ["check", "20261101-000000"], home[0]).stdout)
+        out = run("ledger.py", ["target", "T1", "skill:nobody:pushes_per_episode", "--goal", "1", "--baseline-run",
+                                "20261101-000000"], home[0]).stdout
+        self.assertIn("WARNING: nothing to measure", out)
+
+    def test_own_approval_words_are_part_of_the_rule(self):
+        env, paths, run_dir = self.old_run()
+        show = lambda: subprocess.run([sys.executable, "-I", "-c", "import sys, json; sys.path.insert(0, %r); import config; "
+                                       "print(json.dumps(config.counting_rules()))" % fakehome.SCRIPTS], env=env,
+                                      capture_output=True, text=True, check=True).stdout
+        before = json.loads(show())
+        fakehome.write(os.path.join(paths["data"], "config.json"), json.dumps({"approval_words": ["no, shorter"]}))
+        after = json.loads(show())
+        for name in ("corrections_per_episode", "writes_without_approval"):
+            self.assertNotEqual(before[name], after[name])
+        self.assertEqual(before["pushes_per_episode"], after["pushes_per_episode"])
+        self.assertNotIn("shorter", json.dumps(after))
+
     def test_every_changed_count_has_a_rule(self):
         m = script_module("metrics")
-        for name in ("always_loaded_tokens", "always_loaded:total_chars", "always_loaded:personal_skill_descriptions",
+        for name in ("always_loaded_tokens", "always_loaded:total_chars", "always_loaded:approx_tokens", "always_loaded:personal_skill_descriptions",
                      "always_loaded:plugin_skill_descriptions", "always_loaded:agent_descriptions",
                      "security:broad_permission_files", "skill:a:b:pushes_per_episode", "skill:a:writes_without_approval",
                      "skill:a:corrections_per_episode"):

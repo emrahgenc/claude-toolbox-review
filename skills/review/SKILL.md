@@ -208,7 +208,8 @@ the user's wording to the recommendation yourself; ask in one line if unsure); c
 
 **Verification in later rounds:** `ledger.py check` judges each applied change by its own target over episodes after
 the change: REACHED → `verified`; REGRESSED → `regressed` and propose a revert; too little data → wait; "counted
-differently than the baseline" → no verdict: record the target again with this run as baseline. When only part of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
+differently than the baseline" → no verdict: record the target again with this run as baseline and a goal that fits the new
+count. When only part of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
 
 ## Step 7 — Close the round
 

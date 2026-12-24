@@ -91,8 +91,8 @@ def git_copies(results):
         check(results, "copies", "~/.claude/CLAUDE.md", "WARN", "outside any git repo")
 
 
-# Files of a plugin's repository that no session loads or runs.
-NOT_RUN = ("tests", "test", "docs", "examples", ".github", ".gitignore", "README.md", "CHANGELOG.md", "CONTRIBUTING.md",
+# Files of a plugin's repository that no session loads or runs. Not docs: a skill may send Claude there.
+NOT_RUN = ("tests", "test", ".github", ".gitignore", "README.md", "CHANGELOG.md", "CONTRIBUTING.md",
            "CLAUDE.md", "LICENSE")
 
 
@@ -207,8 +207,9 @@ def stale_paths(results):
 
 
 def typed_only_skills():
-    """Names of the skills with disable-model-invocation: maintained ones and those of installed plugins."""
-    files = dict(CFG.personal_skills())
+    """Names of the skills with disable-model-invocation: those in ~/.claude, maintained ones, those of installed plugins."""
+    files = dict(CFG.personal_skills(CFG.AT_HOME))
+    files.update(CFG.personal_skills())
     for key, install in CFG.installed_plugins():
         for p in glob.glob(os.path.join(install.get("installPath") or "-", "skills", "*", "SKILL.md")):
             files["%s:%s" % (key.split("@")[0], os.path.basename(os.path.dirname(p)))] = p
@@ -225,10 +226,14 @@ def typed_only_skills():
 
 
 def named(skill):
-    """Finds a call of this skill in a prompt: "/name", "skill name", and a plugin's skill also as plain "plugin:name",
-    because no other word looks like that. Not a part of a path or of a longer name."""
-    before = r"(?<![\w/.:~-])/%s" % ("?" if ":" in skill else "")
-    return re.compile(r"(?:%s|\bskill\s+[\"'`]?)%s(?![\w:/-])" % (before, re.escape(skill)))
+    """Finds a call of this skill in a prompt: "/name", "the skill name", "the name skill", a plugin's skill also as plain
+    "plugin:name" and a hyphenated name in backticks, because no other word looks like that. Not a part of a path or of a
+    longer name."""
+    name, q = re.escape(skill), "[\"'`*]*"
+    ways = [r"(?<![\w/.:~-])/%s%s(?![\w:/-])" % ("?" if ":" in skill else "", name),
+            r"\bskill\s+(?:named\s+|called\s+)?%s%s(?![\w:/-])" % (q, name),
+            r"(?<![\w/.:~-])%s%s\s+skill\b" % (name, q)] + (["`%s`" % name] if "-" in skill else [])
+    return re.compile("|".join(ways))
 
 
 def scheduled_tasks(results):

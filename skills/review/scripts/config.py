@@ -15,6 +15,7 @@ Scripts run with `python3 -I`, which does not put their own folder on sys.path; 
     CFG = _ilu.module_from_spec(_spec); _spec.loader.exec_module(CFG)
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -84,6 +85,10 @@ def expand(p):
 def _plugin_name(folder):
     meta = _load(os.path.join(folder, ".claude-plugin", "plugin.json"))
     return meta.get("name") or os.path.basename(folder)
+
+
+# A config for the functions below that finds what lies in ~/.claude, whatever the user chose to maintain.
+AT_HOME = {"maintained": {"auto_discover": True}}
 
 
 def personal_plugin_dirs(cfg=None):
@@ -191,10 +196,12 @@ def counting_rules():
     counting never looks like progress or a regression. Change the name here whenever the counting changes."""
     loaded = "loaded-2"            # only descriptions that really load, none twice
     writes = "writes-2"            # commands read as a shell reads them; GitHub, new merge requests, api calls with fields
-    return {"corrections_per_episode": "followup-window-%d-words-2" % int(config().get("followup_window", 3)),
+    words = config().get("approval_words") or []
+    words = "words-2" + ("-" + hashlib.sha256("\n".join(sorted(map(str, words))).encode("utf-8")).hexdigest()[:8] if words else "")
+    return {"corrections_per_episode": "followup-window-%d-%s" % (int(config().get("followup_window", 3)), words),
             "first_turn_total_cost_median": "subagents-1", "subagent_cost_median": "subagents-1",
-            "writes_without_approval": writes, "pushes_per_episode": writes,
-            "always_loaded_tokens": loaded, "always_loaded:total_chars": loaded,
+            "writes_without_approval": writes + "-" + words, "pushes_per_episode": writes,
+            "always_loaded_tokens": loaded, "always_loaded:approx_tokens": loaded, "always_loaded:total_chars": loaded,
             "always_loaded:personal_skill_descriptions": loaded, "always_loaded:plugin_skill_descriptions": loaded,
             "always_loaded:agent_descriptions": loaded,
             "security:broad_permission_files": "worktrees-2", "security:fail": "worktrees-2"}

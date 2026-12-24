@@ -123,8 +123,8 @@ def classify(text):
 
 
 def late(g):
-    # Episode files from before the follow-up window carry no "late" mark: judge them by n, the same way.
-    return g.get("late", (g.get("n") or 0) > WINDOW)
+    # By today's window, not by the mark of the run that stored it: the window may have changed since.
+    return g["n"] > WINDOW if g.get("n") is not None else bool(g.get("late"))
 
 
 def corrections(e):
@@ -196,7 +196,7 @@ def compute(run_dir, name, after=None, before=None):
             return None, 0
         # personal files only: team settings.json is the team's (charter decision: read only)
         rows = [c for c in sec.get("checks", []) if c.get("area") == "permissions" and "broad:" in c.get("reason", "")
-                and (c.get("name", "").startswith("user ") or "settings.local.json" in c.get("name", ""))]
+                and (c.get("name") in ("user settings.json", "user settings.local.json") or "settings.local.json" in c.get("name", ""))]
         return len(rows), 1
     if parts[0] == "knowledge" and len(parts) >= 2 and parts[1] == "stale_refs":
         k = load(os.path.join(run_dir, "knowledge.json"), {}) or {}

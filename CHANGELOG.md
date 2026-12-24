@@ -8,13 +8,13 @@
   skill starts only when a person types it, and a task gets such a line as plain words. Tasks now use the small skill
   `toolbox-review:scheduled`. **If you have a weekly task from an earlier version, change its prompt to
   "Run the skill toolbox-review:scheduled".** Setup no longer suggests cloud schedules, which cannot see your machine.
-- The docs named one permission question that stops an unattended round and missed two: starting the skill, and writing to
-  a data folder outside `.claude`. They now give the exact rules.
+- The docs named one permission question that stops an unattended round and missed three: starting the skill, reading files
+  outside the task's folder, and the web scan. They now list what a round needs.
 - **Writes to GitHub were not counted**, nor were `glab mr create` and `api` calls that send fields without naming a method.
   "Outward writes without an approval" missed all of them. Commands are now read the way a shell reads them, so a push named
   in a search, a commit message or a quoted text does not count, nor does a `--dry-run`.
-- Short orders to send what was just shown ("write it", "post them all") count as approvals. An order with a condition
-  ("merge it, but fix the title first") and a negated one no longer do.
+- Short orders to send what was just shown ("write it", "post them all, thanks") count as approvals. A yes with a condition
+  ("yes, but fix the title first") and a negated order no longer do.
 - **Text loaded in every session was overestimated.** A plugin you develop and also have installed counted twice, and
   descriptions of plugin skills that only a person can start counted although Claude Code leaves them out.
 - GitHub checks that were cancelled counted as failed, and a failure disappeared once the check was run again.
@@ -28,7 +28,7 @@
 
 - Health: scheduled tasks that call a skill they cannot start; plugins you develop whose installed copy, the one that runs,
   is behind the source folder (a change applied there would be measured on the old text).
-- Forge: the names of the failed jobs, and how many failures passed on the same commit in another run, so an unreliable
+- Forge: the names of the failed jobs, and how many failures passed on the same commit when they ran again, so an unreliable
   machine or test is not mistaken for bad code.
 - `watchers[].launchd_label`: the watcher's status file, not the age of its log, says whether the job is alive.
 - The decision menu has a written form for sessions without the question tool, and ids from the report always work as an
