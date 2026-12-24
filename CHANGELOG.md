@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-12-24
 
 ### Added
 
@@ -21,8 +21,8 @@
 - Shared knowledge packs (`packs.py`): facts of a standard or method that several components rest on are kept once in the
   data folder; components carry a marked copy that works without this plugin. The knowledge sensor lists candidates and
   copies that are outdated or were changed by hand. A pack is stored only with the code that `save` prints together with
-  its text, so nothing goes into several components that the user has not seen. New scorecard row, metric `knowledge:shared_outdated[:<topic>]`,
-  setting `packs.max_words`.
+  its text, so nothing goes into several components that the user has not seen. New scorecard row, metric
+  `knowledge:shared_outdated[:<topic>]`, setting `packs.max_words`.
 - Exams can be corrected when the standard behind them changes (`"replaces"` in `exams.py add`) and retired
   (`exams.py retire`). An exam file can no longer choose its own ids. A broken reply of the exam-writer is refused instead
   of saving a part of it as exams.
