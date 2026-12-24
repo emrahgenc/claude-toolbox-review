@@ -262,12 +262,15 @@ def target_verdict(r, run_dir, m):
     after = parse_iso(r.get("applied_at"))
     cur, n = m.compute(run_dir, tm["name"], after=after if tm["name"].startswith("skill:") else None)
     base, goal = tm.get("baseline"), tm.get("goal")
-    note = ""
+    note, comparable = "", True
     if m.rule(tm["name"]) and tm.get("rule") != m.rule(tm["name"]):
         # The measure is counted differently now: count the baseline again the same way, so the new rule is not
         # mistaken for an improvement. Without the baseline run (retention), say so instead.
         base_dir = os.path.join(DATA, "runs", tm.get("baseline_run") or "-")
-        if os.path.isdir(base_dir):
+        if not m.recountable(tm["name"]):
+            comparable = False
+            note = " (baseline counted with an older rule: only the goal says something)"
+        elif os.path.isdir(base_dir):
             base, _ = m.compute(base_dir, tm["name"], before=after)
             note = " (baseline recounted with the current rule)"
         else:
@@ -280,7 +283,7 @@ def target_verdict(r, run_dir, m):
         return "target %s: not enough runs since the change yet (n=%s, needs %s)" % (tm["name"], n, tm.get("min_n", 3))
     down = tm.get("direction", "down") == "down"
     reached = cur <= goal if down else cur >= goal
-    worse = base is not None and ((cur > base * 1.2) if down else (cur < base * 0.8)) and cur != base
+    worse = comparable and base is not None and ((cur > base * 1.2) if down else (cur < base * 0.8)) and cur != base
     word = "REACHED" if reached else ("REGRESSED" if worse else "not yet")
     return "target %s: %s -> %s (goal %s, n=%s) %s%s" % (tm["name"], base, cur, goal, n, word, note)
 

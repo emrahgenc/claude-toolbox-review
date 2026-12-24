@@ -6,7 +6,10 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -283,6 +286,217 @@ class SensorsTest(Base):
         self.assertEqual(rows["writes_without_approval"]["value"], 1)
         self.assertEqual(rows["security_fail"]["status"], "OVER")
         self.assertIn("| Measure |", self.outputs["scorecard.py"])
+
+
+def script_module(name):
+    spec = importlib.util.spec_from_file_location("tr_test_" + name, os.path.join(fakehome.SCRIPTS, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class OutwardWritesTest(unittest.TestCase):
+    """What counts as a write to the outside, and what counts as an order to do it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.c = script_module("collect_episodes")
+
+    def test_forge_writes(self):
+        w = lambda cmd: tuple(self.c.forge_writes(cmd)[k] for k in ("glab", "gh"))
+        for cmd, want in (
+                ("glab mr create --fill", (1, 0)), ("glab mr view 3", (0, 0)), ("glab mr list | head", (0, 0)),
+                ("glab api -X POST projects/1/notes -f body=x", (1, 0)), ("glab api --method=DELETE projects/1", (1, 0)),
+                ("glab api projects/1/notes \\\n  -X POST", (1, 0)),                     # the method on the next line
+                ("glab api projects/1 | jq .name", (0, 0)), ("glab api x | grep -F -f words", (0, 0)),
+                ("gh api repos/a/b/issues -f title=x", (0, 1)),                         # fields without a method: POST
+                ("gh api -X GET search/issues -f q=x", (0, 0)),
+                ("gh api graphql -f query='query { viewer { login } }'", (0, 0)),
+                ("gh api graphql -f query='\nmutation { addStar }'", (0, 1)),
+                ("gh pr view 3 && gh pr merge 3 --squash", (0, 1)), ("gh run list; gh release create v1", (0, 1))):
+            self.assertEqual(w(cmd), want, cmd)
+
+    def test_pushes(self):
+        n = lambda cmd: len(self.c.GIT_PUSH_RE.findall(cmd))
+        for cmd in ("git push", "git -C /tmp/x push origin main", "git -c user.name=x push", "git --no-pager push"):
+            self.assertEqual(n(cmd), 1, cmd)
+        for cmd in ("git stash push -m x", "git push --dry-run", "git log --grep push"):
+            self.assertEqual(n(cmd), 0, cmd)
+
+    def test_an_order_to_send_is_an_approval_and_new_text_is_not(self):
+        for text in ("write it", "post them all", "merge it", "yaz", "hepsini yaz", "birleştir."):
+            self.assertEqual(self.c.classify(text), "approval", text)
+        for text in ("write the report again", "merge the two tables", "yaz ama daha kısa olsun"):
+            self.assertEqual(self.c.classify(text), "correction", text)
+
+
+class SetupTest(unittest.TestCase):
+    """A home with an installed copy of a plugin under development, worktrees and scheduled tasks."""
+
+    TYPED_ONLY = "---\nname: %s\ndescription: %s\ndisable-model-invocation: true\n---\n\nText.\n"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="toolbox-review-setup-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.env, self.paths = fakehome.build(self.tmp)
+        self.claude, self.out = self.paths["claude"], os.path.join(self.tmp, "out")
+        os.makedirs(self.out)
+
+    def sensor(self, name):
+        out = run(name + ".py", ["--run-dir", self.out], self.env).stdout
+        with open(os.path.join(self.out, name + ".json"), encoding="utf-8") as fh:
+            return json.load(fh), out
+
+    def rows(self, name, text):
+        return [c for c in self.sensor(name)[0]["checks"] if text in c["name"]]
+
+    def plugin(self):
+        """The plugin `tool`: a git folder with its source, installed as it was at the first commit."""
+        src, copy = os.path.join(self.tmp, "src", "tool"), os.path.join(self.tmp, "cache", "tool")
+        fakehome.write(os.path.join(src, ".claude-plugin", "plugin.json"), json.dumps({"name": "tool", "version": "1.0.0"}))
+        fakehome.write(os.path.join(src, "skills", "ask", "SKILL.md"), fakehome.skill_md("ask", "a" * 100))
+        fakehome.write(os.path.join(src, "skills", "typed", "SKILL.md"), self.TYPED_ONLY % ("typed", "t" * 1000))
+        fakehome.write(os.path.join(src, "agents", "look.md"), "---\nname: look\ndescription: %s\n---\n\nLook.\n" % ("l" * 10))
+        shutil.copytree(src, copy)
+        fakehome.git(["init", "-q", "-b", "main"], src, self.env)
+        fakehome.git(["add", "."], src, self.env)
+        fakehome.git(["commit", "-q", "-m", "Tool"], src, self.env)
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=src, env=self.env, capture_output=True, text=True).stdout.strip()
+        fakehome.write(os.path.join(self.claude, "plugins", "installed_plugins.json"), json.dumps({"plugins": {
+            "tool@market": [{"installPath": copy, "version": "1.0.0", "gitCommitSha": sha}]}}))
+        fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps({"maintained": {"plugin_dirs": [src]}}))
+        return src
+
+    def enable(self, on):
+        fakehome.write(os.path.join(self.claude, "settings.json"), json.dumps({"enabledPlugins": {"tool@market": on}}))
+
+    def test_a_plugin_under_development_is_counted_once_and_only_what_loads(self):
+        self.enable(True)
+        before = self.sensor("inventory")[0]["always_loaded"]
+        self.plugin()
+        both = self.sensor("inventory")[0]["always_loaded"]
+        self.assertEqual(both["personal_skill_descriptions"], before["personal_skill_descriptions"])
+        self.assertEqual(both["plugin_skill_descriptions"] - before["plugin_skill_descriptions"], 100)  # not the typed-only one
+        self.assertEqual(both["agent_descriptions"] - before["agent_descriptions"], 10)
+        self.enable(False)   # only the source folder is left, and nothing loads from there
+        self.assertEqual(self.sensor("inventory")[0]["always_loaded"]["agent_descriptions"], before["agent_descriptions"])
+
+    def test_an_installed_copy_behind_its_source_is_noticed(self):
+        src = self.plugin()
+        self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
+        fakehome.write(os.path.join(src, "README.md"), "Not loaded by any session.\n")
+        self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
+        fakehome.write(os.path.join(src, "skills", "ask", "SKILL.md"), fakehome.skill_md("ask", "Better."))
+        row = self.rows("health", "installed copy of tool")[0]
+        self.assertEqual(row["status"], "WARN")
+        self.assertIn("in 1 file(s)", row["reason"])
+
+    def test_a_scheduled_task_that_calls_a_typed_only_skill(self):
+        self.plugin()
+        task = lambda name, body: fakehome.write(os.path.join(self.claude, "scheduled-tasks", name, "SKILL.md"),
+                                                 "---\nname: %s\ndescription: /tool:typed\n---\n\n%s\n" % (name, body))
+        task("bad", "Run /tool:typed --weekly and report.")
+        task("good", "Run /tool:ask. Notes are in ~/notes/tool:typed and /tool:typed-notes.")
+        rows = {c["name"].split()[-1]: c for c in self.rows("health", "scheduled task")}
+        self.assertEqual(rows["bad"]["status"], "WARN")
+        self.assertIn("/tool:typed", rows["bad"]["reason"])
+        self.assertEqual(rows["good"]["status"], "OK")
+
+    def test_files_that_come_and_go_are_not_stale_paths(self):
+        fakehome.write(os.path.join(self.claude, "skills", "demo-skill", "SKILL.md"), fakehome.skill_md(
+            "demo-skill", "Demo.", "Read ~/Downloads/export.csv, then ~/gone/rules.md.\n"))
+        reasons = " ".join(c["reason"] for c in self.rows("health", "demo-skill"))
+        self.assertIn("~/gone/rules.md", reasons)
+        self.assertNotIn("Downloads", reasons)
+
+    def test_worktree_copies_are_one_line(self):
+        for name in ("one", "two", "three"):
+            allow = ["Bash(curl -H 'x-api-key: %s' https://example.invalid)" % fakehome.fake_secret()]
+            fakehome.write(os.path.join(self.paths["repo"], ".claude", "worktrees", name, ".claude", "settings.local.json"),
+                           json.dumps({"permissions": {"allow": allow + (["Bash(git push:*)"] if name != "three" else [])}}))
+        sec, out = self.sensor("security")
+        perms = [c for c in sec["checks"] if c["area"] == "permissions" and "worktrees" in c["name"]]
+        self.assertEqual([(c["status"], c["worktrees"]) for c in perms], [("WARN", ["one", "two"])])
+        self.assertIn("2 of 3", perms[0]["reason"])
+        found = [c for c in sec["checks"] if c["area"] == "secrets" and "worktree" in c["name"]]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(len(found[0]["files"]), 3)
+        self.assertIn("one, three, two", found[0]["reason"])
+        self.assertNotIn(fakehome.fake_secret(), json.dumps(sec) + out)
+
+
+class ForgeTest(unittest.TestCase):
+    """The forge sensor against command line tools that answer from a list."""
+
+    CLI = """#!%s
+import json, sys
+answers = json.load(open(%r))
+path = sys.argv[-1]
+print(json.dumps(next((a for k, a in answers if k in path), [])))
+"""
+
+    def rows(self, kind, answers):
+        tmp = tempfile.mkdtemp(prefix="toolbox-review-forge-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        fakehome.write(os.path.join(tmp, "answers.json"), json.dumps(answers))
+        cli = os.path.join(tmp, "bin", {"gitlab": "glab", "github": "gh"}[kind])
+        fakehome.write(cli, self.CLI % (sys.executable, os.path.join(tmp, "answers.json")))
+        os.chmod(cli, 0o755)
+        fakehome.write(os.path.join(tmp, "data", "config.json"), json.dumps({"forge": {"type": kind}}))
+        env = {"HOME": tmp, "TOOLBOX_REVIEW_DATA": os.path.join(tmp, "data"),
+               "PATH": os.path.dirname(cli) + os.pathsep + os.environ.get("PATH", "")}
+        out = run("forge_sensor.py", ["--run-dir", tmp], env).stdout
+        with open(os.path.join(tmp, "forge.json"), encoding="utf-8") as fh:
+            return json.load(fh), out
+
+    def test_gitlab_names_the_failed_jobs(self):
+        d, out = self.rows("gitlab", [
+            ["user", {"id": 1}], ["merge_requests?", [{"project_id": 7, "iid": 3, "title": "Limits", "state": "merged"}]],
+            ["/pipelines/11/jobs", [{"name": "lint"}, {"name": "audit", "allow_failure": True}]],
+            ["/pipelines/12/jobs", [{"name": "e2e"}]],
+            ["/pipelines?", [{"id": 13, "sha": "b", "status": "success"}, {"id": 12, "sha": "b", "status": "failed"},
+                             {"id": 11, "sha": "a", "status": "failed"}]]])
+        row = d["mrs"][0]
+        self.assertEqual((row["failed_pipelines"], row["failed_jobs"], row["failed_same_commit_passed"]), (2, ["e2e", "lint"], 1))
+        self.assertIn("passed on the same commit: 1", out)
+
+    def test_github_cancelled_is_not_failed(self):
+        run_ = lambda name, end: {"name": name, "conclusion": end}
+        d, _ = self.rows("github", [
+            ["user", {"login": "dev"}],
+            ["search/issues", {"items": [{"number": 5, "repository_url": "https://api.example.com/repos/a/b", "state": "open"}]}],
+            ["/check-runs", {"check_runs": [run_("mac", "cancelled"), run_("mac", "success"), run_("unit", "failure"),
+                                            run_("unit", "success"), run_("lint", "failure")]}],
+            ["pulls/5/", []], ["pulls/5", {"head": {"sha": "c"}}]])
+        row = d["mrs"][0]
+        self.assertEqual((row["failed_pipelines"], row["failed_jobs"], row["failed_same_commit_passed"]), (2, ["lint", "unit"], 1))
+        self.assertEqual(d["total"]["failed_jobs"], [["lint", 1], ["unit", 1]])
+
+
+class TextsTest(unittest.TestCase):
+    """The instructions are code too: what they point to has to exist, and a task has to be able to start a round."""
+
+    def text(self, *parts):
+        with open(os.path.join(fakehome.ROOT, *parts), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_every_file_the_instructions_name_exists(self):
+        folder = os.path.join(fakehome.ROOT, "skills", "review")
+        texts = [self.text("skills", "review", "SKILL.md"), self.text("skills", "scheduled", "SKILL.md")]
+        texts += [self.text("skills", "review", "references", n) for n in os.listdir(os.path.join(folder, "references"))]
+        for t in texts:
+            for rel in re.findall(r"\b((?:references|scripts|templates|defaults)/[\w-]+\.\w+)", t):
+                self.assertTrue(os.path.exists(os.path.join(folder, rel)), rel)
+            for script in re.findall(r"(?<![\w/.-])(?:\$S/)?([a-z_]+\.py)\b", t):
+                self.assertTrue(os.path.exists(os.path.join(folder, "scripts", script)), script)
+
+    def test_a_scheduled_task_can_start_a_round(self):
+        head = self.text("skills", "scheduled", "SKILL.md").split("---")[1]
+        self.assertNotIn("disable-model-invocation", head)
+        self.assertNotRegex(head, r"allowed-tools:.*\b(Write|Edit|AskUserQuestion)\b")   # it reports, nothing else
+        self.assertLess(len(re.search(r"description: (.*)", head).group(1)), 120)         # paid in every session
+        self.assertIn("disable-model-invocation: true", self.text("skills", "review", "SKILL.md").split("---")[1])
+        self.assertIn('"Run the skill toolbox-review:scheduled"', self.text("skills", "review", "references", "setup.md"))
 
 
 class KnowledgeTest(Base):
@@ -1258,6 +1472,10 @@ class BenchTest(Base):
         self.assertIn("Case 1", take().stdout)
         run("exams.py", ["add", "--file", os.path.join(self.run_dir, "exams-demo-skill.json")], self.env)
         self.assertIn("4 exams for the bench", run("exams.py", ["for-skill", "demo-skill"], self.env).stdout)
+        self.assertNotIn("cannot be added yet", take().stdout)
+        paths = self.exam(1, material=[{"name": "src/pay.py", "text": "x"}])
+        self.log("w", "exam set: demo-skill", json.dumps([paths, self.exam(2)]))
+        self.assertIn("correct the file:\n  Case 1: material", take().stdout)   # said here, not only when they are added
         self.log("w", "exam set: demo-skill", json.dumps({"not_examinable": "It only sends mail."}))
         self.assertIn("only sends mail", take().stdout)
 
@@ -1614,6 +1832,29 @@ class LedgerRuleChangeTest(unittest.TestCase):
             self.assertIn("REACHED", out)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_a_measure_that_cannot_be_recounted_is_neither_progress_nor_regression(self):
+        tmp = tempfile.mkdtemp(prefix="toolbox-review-rule-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env, paths = fakehome.build(tmp)
+        run_dir = os.path.join(paths["data"], "runs", "20261101-000000")
+        ep = {"start": "2026-11-20T10:00:00Z", "signals": [], "actions": {"writes_without_approval": 4}}
+        fakehome.write(os.path.join(run_dir, "episodes", "demo-skill.json"), json.dumps([ep]))
+        fakehome.write(os.path.join(run_dir, "summary.json"), json.dumps({"skills": {}}))
+
+        def check(**target):
+            t = dict({"name": "skill:demo-skill:writes_without_approval", "baseline": 1, "baseline_n": 1, "goal": 0,
+                      "baseline_run": "20261101-000000", "direction": "down", "min_n": 1}, **target)
+            fakehome.write(os.path.join(paths["data"], "ledger.json"), json.dumps({"meta": {}, "recs": [
+                {"id": "T1", "component": "demo-skill", "status": "applied", "applied_at": "2026-11-10T00:00:00+00:00",
+                 "target_metric": t}]}))
+            return run("ledger.py", ["check", "20261101-000000"], env).stdout
+
+        old = check()                                   # counted before GitHub and new merge requests counted as writes
+        self.assertIn("not yet", old)
+        self.assertIn("older rule", old)
+        self.assertIn("REGRESSED", check(rule="forge-writes-2"))   # counted the same way: a real change for the worse
+        self.assertIn("REACHED", check(goal=4))
 
 
 if __name__ == "__main__":

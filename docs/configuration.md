@@ -33,7 +33,7 @@ that runs while nobody is there may not be able to write it at all. Two ways out
 | `forge.host` | `""` | Self-hosted GitLab or GitHub Enterprise host. Empty = gitlab.com / github.com |
 | `prod_markers` | kubectl, helm, terraform, "prod … deploy/delete" | Regexes for commands that touch production; the security sensor checks they are guarded by a hook or deny rule |
 | `prod_guard_words` | `["kubectl", "prod"]` | Words that identify a guard (hook command or deny rule) for those commands |
-| `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes}` |
+| `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes, launchd_label}`. With `launchd_label` (macOS) the status file, not the age of the job's log, says whether that job is alive |
 | `evidence_folders` | `[]` | Folders of raw evidence (incident logs, exports) whose subfolders should not outlive their use: `{path, max_age_days}` (default 14); older subfolders are flagged for deletion |
 | `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round. You can choose more: the rest wait their turn |
 | `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |

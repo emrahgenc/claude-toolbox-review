@@ -23,7 +23,7 @@ Nothing changes without your approval. Your data stays on your machine.
 | Form and fit | A skill that should be an agent (no input needed, bloats context); a "NEVER do X" rule that should be a hook; a repeated command chain that should be a script |
 | Token cost | Text loaded in every session (descriptions, CLAUDE.md, deferred tool names) over budget; files read three times per run; oversized SKILL.md files |
 | Security | Broad permission rules, production commands guarded only by prose, plain-text secrets in settings (values never printed), unpinned sources |
-| Continuity | Hooks and scripts that silently broke, components outside git, a toolbox with no remote copy, expired logins |
+| Continuity | Hooks and scripts that silently broke, components outside git, a toolbox with no remote copy, expired logins, a scheduled task that calls a skill it cannot start, a plugin whose installed copy is behind its source |
 | Memory | MEMORY.md over the 200-line load limit, broken links, notes that should become rules |
 | Knowledge currency | A review skill that still teaches the 2021 OWASP Top 10 numbering ("injection (A03)"; in 2025 A03 is supply chain), WCAG 2.1 where 2.2 is current — checked against a registry of current standard versions |
 | Process and quality | How your merge/pull requests fare in review (GitLab or GitHub, read only), fixes after merge, AI share of your commits |
@@ -63,7 +63,7 @@ Setup creates `~/.claude/toolbox-review/`, copies the charter template, and asks
 |---|---|
 | `/toolbox-review:review` | A full round: sensors, review agents, report, decision menu, apply what you approve |
 | `/toolbox-review:review mastery [component]` | Make a component you choose better at its job, with knowledge from outside |
-| `/toolbox-review:review --scheduled` | Unattended: report only, then a notification. Use this in a scheduled task |
+| "Run the skill toolbox-review:scheduled" | The prompt for a scheduled task on this machine. Unattended: report only, then a notification |
 | `/toolbox-review:review decide` | Decide on the latest report later |
 | `/toolbox-review:review status` | Ledger and scorecard, no new collection |
 | `--monthly`, `--quarterly`, `--scout`, `--since 30d` | Force a deeper round, the external scan, or a window |
@@ -71,6 +71,10 @@ Setup creates `~/.claude/toolbox-review/`, copies the charter template, and asks
 Rounds come in three depths (charter §6): **weekly** (used components, short health check, measuring applied changes),
 **monthly** (+ full sweep, security, portfolio, process, external scan) and **quarterly** (+ values audit, team view,
 charter review). The first round is quarterly.
+
+`/toolbox-review:review` runs only when you type it. A scheduled task that names it receives the words, not the skill, so
+tasks use the small companion skill `toolbox-review:scheduled`. A task you created with version 0.2.1 or older needs its
+prompt changed to the one above.
 
 ### The decision menu
 

@@ -9,7 +9,8 @@ applied). n is the sample size behind the value; with too few episodes a verdict
 
 Names:
   skill:<skill>:pushes_per_episode            git push commands per episode (mean)
-  skill:<skill>:writes_without_approval       outward writes with no approval or menu answer before them (sum)
+  skill:<skill>:writes_without_approval       outward writes (pushes, glab, gh) with no approval or menu answer before
+                                              them (sum)
   skill:<skill>:corrections_per_episode       typed corrections, interrupts and denials per episode (mean); only
                                               those within the first followup_window replies count (later ones
                                               are often other work in the same session)
@@ -83,11 +84,22 @@ WINDOW = int(CFG.config().get("followup_window", 3))
 # How each metric is counted today. A ledger target remembers the rule its baseline was counted with; when the rule
 # changes, the baseline is counted again from its run (or flagged), so a new rule never looks like an improvement.
 RULES = {"corrections_per_episode": "followup-window-%d" % WINDOW,
-         "first_turn_total_cost_median": "subagents-1", "subagent_cost_median": "subagents-1"}
+         "first_turn_total_cost_median": "subagents-1", "subagent_cost_median": "subagents-1",
+         "writes_without_approval": "forge-writes-2",               # 2: GitHub, `glab mr create`, api calls with fields
+         # 2: only descriptions that really load, and none twice
+         "always_loaded_tokens": "loaded-2", "always_loaded:personal_skill_descriptions": "loaded-2",
+         "always_loaded:plugin_skill_descriptions": "loaded-2", "always_loaded:agent_descriptions": "loaded-2",
+         "security:broad_permission_files": "worktrees-together"}
+# An old run kept what these need to be counted again. For the others only the old number exists.
+RECOUNTABLE = ("corrections_per_episode", "first_turn_total_cost_median", "subagent_cost_median")
 
 
 def rule(name):
-    return RULES.get(name.split(":")[-1]) if name.startswith("skill:") else None
+    return RULES.get(name.split(":")[-1] if name.startswith("skill:") else name)
+
+
+def recountable(name):
+    return name.split(":")[-1] in RECOUNTABLE
 
 
 def late(g):

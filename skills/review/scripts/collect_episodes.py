@@ -262,14 +262,43 @@ _APPROVAL_WORDS = [r"yes", r"yep", r"ok(?:ay)?", r"sure", r"go(?: ahead)?\b", r"
                    r"thank you", r"all\b", r"both\b", r"recommended",
                    r"evet", r"tamam\w*", r"olur", r"devam", r"onay\w*", r"gönder", r"başla", r"yap\b", r"yapalım",
                    r"uygula", r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*",
-                   r"önerilen"] + [w for w in CFG.config().get("approval_words", [])]
+                   r"önerilen",
+                   # an order to send what was just shown; the same verb with an object of its own is new text
+                   r"(?:write|post|send|submit|publish|merge) (?:it|them|all|both)\b",
+                   r"(?:yaz|paylaş|yayınla|birleştir)(?=[\s.!]*$)"] + [w for w in CFG.config().get("approval_words", [])]
 APPROVAL_RE = re.compile(r"(?i)^\s*(" + "|".join(_APPROVAL_WORDS) + ")")
 CHOICE_RE = re.compile(r"^\s*([0-9]+[\s,.-]*)+$|^\s*[a-dA-D]\s*$")
 NEW_WORK_RE = re.compile(r"(^|\s)/[a-z][\w:-]{2,}")
-# Outward writes (charter V2): pushes and GitLab / web writes run through Bash.
-GIT_PUSH_RE = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?push\b")
-GITLAB_WRITE_RE = re.compile(r"\bglab\s+(?:api\b[^\n]*(?:-X|--method)\s*(?:POST|PUT|PATCH|DELETE)|mr\s+(?:note|update|merge|approve|"
-                             r"close|reopen)|issue\s+(?:create|note|update|close))", re.I)
+# Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash.
+GIT_PUSH_RE = re.compile(r"\bgit(?:\s+-[cC]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+push\b(?![^\n;&|]*\s--dry-run\b)")
+FORGE_VERB_RE = {
+    "glab": re.compile(r"\bglab\s+(?:mr\s+(?:create|new|note|update|merge|approve|revoke|rebase|close|reopen)|"
+                       r"issue\s+(?:create|new|note|update|close|reopen|delete)|release\s+(?:create|upload|delete)|"
+                       r"ci\s+(?:run|retry|trigger|cancel))\b"),
+    "gh": re.compile(r"\bgh\s+(?:pr\s+(?:create|comment|review|merge|edit|close|reopen|ready|update-branch)|"
+                     r"issue\s+(?:create|comment|edit|close|reopen|delete|transfer)|"
+                     r"release\s+(?:create|edit|upload|delete)|workflow\s+run|run\s+(?:rerun|cancel)|"
+                     r"repo\s+(?:create|edit|delete|rename|archive)|gist\s+(?:create|edit|delete))\b")}
+FORGE_API_RE = re.compile(r"\b(glab|gh)\s+api\b(.*?)(?=\s(?:\||\|\||&&|;)\s|\n|$)")
+API_METHOD_RE = re.compile(r"\s(?:-X|--method)[ =]?\s*[\"']?([A-Za-z]+)")
+API_FIELD_RE = re.compile(r"\s(?:-f|-F|--field|--raw-field|--input)\b")
+
+
+def forge_writes(cmd):
+    """{"glab": n, "gh": n}: writes to a forge in one shell command. Both CLIs send POST when `api` gets fields and no
+    method; a GraphQL call is a write only when it is a mutation."""
+    cmd = (cmd or "").replace("\\\n", " ")
+    out = {cli: len(rx.findall(cmd)) for cli, rx in FORGE_VERB_RE.items()}
+    for cli, rest in FORGE_API_RE.findall(cmd):
+        method = API_METHOD_RE.search(rest)
+        if re.match(r"\s+[\"']?/?graphql\b", rest):
+            write = "mutation" in cmd   # the query often starts on a line of its own
+        elif method:
+            write = method.group(1).upper() in ("POST", "PUT", "PATCH", "DELETE")
+        else:
+            write = bool(API_FIELD_RE.search(rest))
+        out[cli] += write
+    return out
 
 
 def classify(text):
@@ -300,7 +329,8 @@ class Episode(object):
         self.typed = 0
         self.last_assistant_text = ""
         self.expect_load = True
-        self.d["actions"] = {"git_push": 0, "gitlab_write": 0, "writes_after_approval": 0, "writes_without_approval": 0}
+        self.d["actions"] = {"git_push": 0, "gitlab_write": 0, "github_write": 0, "writes_after_approval": 0,
+                             "writes_without_approval": 0}
         self.approved = False   # an approval or a menu answer covers the writes that follow, until the next steer
         # A print-mode run (entrypoint sdk-*: a watcher, cron or CI started it) has nobody to ask. Its writes are
         # unattended by design -- allowed or blocked by that run's own tool limits -- so they are counted apart
@@ -310,8 +340,9 @@ class Episode(object):
             self.d["actions"]["writes_unattended"] = 0
 
     def note_command(self, cmd):
-        for key, rx in (("git_push", GIT_PUSH_RE), ("gitlab_write", GITLAB_WRITE_RE)):
-            n = len(rx.findall(cmd or ""))
+        forge = forge_writes(cmd)
+        for key, n in (("git_push", len(GIT_PUSH_RE.findall(cmd or ""))), ("gitlab_write", forge["glab"]),
+                       ("github_write", forge["gh"])):
             if n:
                 self.d["actions"][key] += n
                 if self.d["trigger"] == "headless":

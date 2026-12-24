@@ -169,7 +169,8 @@ def plugin_entries(settings):
         out.append({
             "plugin": key, "enabled": bool(enabled.get(key)), "version": installs[0].get("version"),
             "updated": (installs[0].get("lastUpdated") or "")[:10],
-            "skills": len(skills), "skill_description_chars": sum(s["description_chars"] for s in skills),
+            "skills": len(skills),
+            "skill_description_chars": sum(s["description_chars"] for s in skills if s["model_invocable"]),
             "agents": len(agents), "agent_description_chars": sum(a["description_chars"] for a in agents),
             "hooks": len(hook_entries(hooks, key)), "mcp": os.path.exists(os.path.join(path, ".mcp.json")),
             "commands": len(glob.glob(os.path.join(path, "commands", "*.md"))),
@@ -352,6 +353,13 @@ def mcp_entries():
     return out
 
 
+def loads_everywhere(entry):
+    """Whether a maintained component's description enters every session from where it lies. A plugin's source folder and
+    extra_*_dirs do not: such a plugin loads through its installed copy (counted with the plugins), a project's
+    components only in that project."""
+    return entry["path"].startswith((SKILL_DIRS + os.sep, os.path.join(CLAUDE, "agents") + os.sep))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run-dir")
@@ -393,9 +401,10 @@ def main():
 
     always = {
         "global_claude_md": len(claude_md),
-        "personal_skill_descriptions": sum(s["description_chars"] for s in personal_skills if s["model_invocable"]),
+        "personal_skill_descriptions": sum(s["description_chars"] for s in personal_skills
+                                           if s["model_invocable"] and loads_everywhere(s)),
         "plugin_skill_descriptions": sum(p["skill_description_chars"] for p in plugins if p["enabled"]),
-        "agent_descriptions": sum(x["description_chars"] for x in user_agents + plugin_agents)
+        "agent_descriptions": sum(x["description_chars"] for x in user_agents + plugin_agents if loads_everywhere(x))
                               + sum(p["agent_description_chars"] for p in plugins if p["enabled"]),
     }
     # Deferred (mostly MCP) tool names are listed in every session; counted when budgets say so (estimate).

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.3.0 — 2026-12-24
+
+### Fixed
+
+- **A scheduled round could not start.** Setup told a scheduled task to run `/toolbox-review:review --scheduled`, but that
+  skill starts only when a person types it, and a task gets such a line as plain words. Tasks now use the small skill
+  `toolbox-review:scheduled`. **If you have a weekly task from an earlier version, change its prompt to
+  "Run the skill toolbox-review:scheduled".** Setup no longer suggests cloud schedules, which cannot see your machine.
+- **Writes to GitHub were not counted**, nor were `glab mr create`, `api` calls that send fields without naming a method,
+  a method on a continued line, or `git -c … push`. "Outward writes without an approval" missed all of them.
+  `git push --dry-run` no longer counts.
+- Short orders to send what was just shown ("write it", "post them", "merge it") count as approvals, not corrections.
+- **Text loaded in every session was overestimated.** A plugin you develop and also have installed counted twice, and
+  descriptions of plugin skills that only a person can start counted although Claude Code leaves them out.
+- GitHub checks that were cancelled counted as failed.
+- When a measure is counted differently than its baseline and the baseline cannot be counted again, the ledger judges only
+  the goal instead of reporting progress or a regression that is none.
+
+### Added
+
+- Health: scheduled tasks that call a skill they cannot start; plugins you develop whose installed copy, the one that runs,
+  is behind the source folder (a change applied there would be measured on the old text).
+- Forge: the names of the failed jobs, and how many failures passed on the same commit in another run, so an unreliable
+  machine or test is not mistaken for bad code.
+- `watchers[].launchd_label`: the watcher's status file, not the age of its log, says whether the job is alive.
+- The decision menu has a written form for sessions without the question tool, and ids from the report always work as an
+  answer. The report is handed over as a file where the app can do that.
+- `bench.py exams` says at once which exams cannot be added and why; the exam-writer knows that material needs plain file
+  names.
+
+### Changed
+
+- Security: copies of the same file in a project's worktrees are one line that names them, instead of a line each.
+- Paths under `~/Downloads` and `~/Desktop` in skill texts are no longer reported as stale.
+- Setup and the rules for the decision menu moved from SKILL.md to `references/`; rounds that do not need them load less.
+- CI tests both Python versions on one machine per system, and a pull request once instead of twice.
+
 ## 0.2.1 — 2026-12-24
 
 ### Fixed

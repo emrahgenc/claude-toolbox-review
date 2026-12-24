@@ -41,10 +41,16 @@ gap). For each episode the collector keeps:
   run starts are charged to it from their own transcripts (`<session>/subagents/`, linked by the call that started
   them, nested agents included), because background agents report no tokens to the main transcript. `first_turn_total`
   adds them in: moving work into a subagent moves its cost, it does not remove it;
-- **shape**: tools used, largest tool results, repeated reads, errors, models, outward actions (pushes, forge writes) and
-  whether an approval came before them.
+- **shape**: tools used, largest tool results, repeated reads, errors, models, outward actions (pushes, writes to GitLab
+  or GitHub through `glab` and `gh`) and whether an approval came before them.
 
 Episode ids (`yymmdd-hhmm-<session prefix>`) are stable across runs, so a report's evidence can be found again.
+
+## Two doors
+
+`/toolbox-review:review` carries `disable-model-invocation`: it starts when you type it and costs no tokens in other
+sessions. Scheduled tasks may only start skills Claude may start, so they use `toolbox-review:scheduled`, a skill of a few
+lines that reads the same instructions and follows them as `--scheduled`.
 
 ## Lenses
 
@@ -72,7 +78,9 @@ Every recommendation gets an id and walks through `proposed → approved → app
 applied, the review picks **the measure that proves its promise** (for example
 `skill:<name>:writes_without_approval` → 0, or `always_loaded_tokens` → below 4000) with a baseline from before the
 change. Later rounds compare episodes after the change against that baseline and say REACHED, REGRESSED, not yet, or
-"not enough runs yet".
+"not enough runs yet". When a measure is counted differently than at the time of the baseline, the baseline is counted
+again from its run; where that is impossible, only the goal is judged, so a new way of counting is never reported as
+progress or as a regression.
 
 ## Exams
 
