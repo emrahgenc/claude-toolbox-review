@@ -274,7 +274,7 @@ def names_here():
         parts = (os.path.relpath(f, home) if (f + "/").startswith(home + "/") else f).split("/")
         loose |= {p for p in parts if not p.startswith(".")} | repository_names(f)
     plugins = {n.split(":")[0] for n in components() if ":" in n}
-    for key in (load(os.path.join(CFG.CLAUDE, "plugins", "installed_plugins.json"), {}) or {}).get("plugins", {}):
+    for key, _ in CFG.installed_plugins():
         plugins |= set(key.split("@"))
     exact = {n.split(":")[-1] for n in components()} | plugins
     allowed = {a.lower() for a in settings().get("allowed_terms", [])}

@@ -8,15 +8,21 @@
   skill starts only when a person types it, and a task gets such a line as plain words. Tasks now use the small skill
   `toolbox-review:scheduled`. **If you have a weekly task from an earlier version, change its prompt to
   "Run the skill toolbox-review:scheduled".** Setup no longer suggests cloud schedules, which cannot see your machine.
-- **Writes to GitHub were not counted**, nor were `glab mr create`, `api` calls that send fields without naming a method,
-  a method on a continued line, or `git -c … push`. "Outward writes without an approval" missed all of them.
-  `git push --dry-run` no longer counts.
-- Short orders to send what was just shown ("write it", "post them", "merge it") count as approvals, not corrections.
+- The docs named one permission question that stops an unattended round and missed two: starting the skill, and writing to
+  a data folder outside `.claude`. They now give the exact rules.
+- **Writes to GitHub were not counted**, nor were `glab mr create` and `api` calls that send fields without naming a method.
+  "Outward writes without an approval" missed all of them. Commands are now read the way a shell reads them, so a push named
+  in a search, a commit message or a quoted text does not count, nor does a `--dry-run`.
+- Short orders to send what was just shown ("write it", "post them all") count as approvals. An order with a condition
+  ("merge it, but fix the title first") and a negated one no longer do.
 - **Text loaded in every session was overestimated.** A plugin you develop and also have installed counted twice, and
   descriptions of plugin skills that only a person can start counted although Claude Code leaves them out.
-- GitHub checks that were cancelled counted as failed.
-- When a measure is counted differently than its baseline and the baseline cannot be counted again, the ledger judges only
-  the goal instead of reporting progress or a regression that is none.
+- GitHub checks that were cancelled counted as failed, and a failure disappeared once the check was run again.
+- **A new way of counting could look like progress or a regression.** Each run now remembers how it counted. Where the old
+  number cannot be counted again, the ledger gives no verdict and the scorecard shows no trend. Your first round with this
+  version will say so for several measures.
+- `ledger.py edit <id> applied_at=…` without a time zone broke every later check. It now takes any time, or `now`.
+- An unusual entry in Claude Code's list of installed plugins stopped the inventory.
 
 ### Added
 
@@ -32,7 +38,8 @@
 
 ### Changed
 
-- Security: copies of the same file in a project's worktrees are one line that names them, instead of a line each.
+- Security: copies of the same file in a project's worktrees are one line that names them, instead of a line each. Projects
+  with the same folder name are told apart.
 - Paths under `~/Downloads` and `~/Desktop` in skill texts are no longer reported as stale.
 - Setup and the rules for the decision menu moved from SKILL.md to `references/`; rounds that do not need them load less.
 - CI tests both Python versions on one machine per system, and a pull request once instead of twice.

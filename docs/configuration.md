@@ -6,15 +6,28 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 `python3 -I <plugin>/skills/review/scripts/config.py` prints where the data folder is, which of your files exist, your own
 settings, and named folders that cannot be found. A file that is not valid JSON is ignored with a message.
 
-### Moving the data folder
+### Unattended rounds and permissions
 
-Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks before each write there,
-and allow rules do not change that. With the usual data folder you are asked when a round writes its report, and a round
-that runs while nobody is there may not be able to write it at all. Two ways out:
+A round that runs while nobody is there cannot answer a permission question; what would ask is refused. Two things ask:
 
-- run unattended rounds in a permission mode that decides by itself (auto), or
-- keep the data elsewhere: set `"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"}` in `~/.claude/settings.json` and
-  move the old folder's content there. Choose a place outside any repository; the folder holds quotes of your work.
+1. **Starting the skill.** A task whose prompt is "Run the skill toolbox-review:scheduled" lets Claude start it, and Claude
+   Code asks before that. `claude -p "/toolbox-review:scheduled"` (cron, launchd) starts it directly.
+2. **Writing the report.** Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks
+   before each write there, and allow rules do not change that. The usual data folder lies there. A folder elsewhere needs
+   an allow rule, however the round was started.
+
+Two ways out:
+
+- run the task in a permission mode that decides by itself (auto), or
+- allow exactly these two things in `~/.claude/settings.json`, with the data folder moved out of `.claude`:
+
+```json
+{"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"},
+ "permissions": {"allow": ["Skill(toolbox-review:scheduled)", "Edit(~/toolbox-review-data/**)"]}}
+```
+
+Move the old folder's content to the new place yourself. Choose one outside any repository; the folder holds quotes of
+your work.
 
 ## config.json
 

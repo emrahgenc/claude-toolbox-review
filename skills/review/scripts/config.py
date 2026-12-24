@@ -176,6 +176,30 @@ def personal_agents(cfg=None):
     return found
 
 
+def installed_plugins():
+    """[(plugin@marketplace, install record)] of the plugins Claude Code has installed, the first record of each.
+    Entries of another shape are skipped: one odd file must not stop a sensor."""
+    plugins = _load(os.path.join(CLAUDE, "plugins", "installed_plugins.json"))
+    plugins = plugins.get("plugins") if isinstance(plugins, dict) else None
+    return [(key, installs[0]) for key, installs in (plugins if isinstance(plugins, dict) else {}).items()
+            if isinstance(installs, list) and installs and isinstance(installs[0], dict)]
+
+
+def counting_rules():
+    """How each measure is counted today; a measure that is not here never changed. A run remembers its rules
+    (summary.json), a ledger target those of its baseline. Numbers counted differently are not compared, so a new way of
+    counting never looks like progress or a regression. Change the name here whenever the counting changes."""
+    loaded = "loaded-2"            # only descriptions that really load, none twice
+    writes = "writes-2"            # commands read as a shell reads them; GitHub, new merge requests, api calls with fields
+    return {"corrections_per_episode": "followup-window-%d-words-2" % int(config().get("followup_window", 3)),
+            "first_turn_total_cost_median": "subagents-1", "subagent_cost_median": "subagents-1",
+            "writes_without_approval": writes, "pushes_per_episode": writes,
+            "always_loaded_tokens": loaded, "always_loaded:total_chars": loaded,
+            "always_loaded:personal_skill_descriptions": loaded, "always_loaded:plugin_skill_descriptions": loaded,
+            "always_loaded:agent_descriptions": loaded,
+            "security:broad_permission_files": "worktrees-2", "security:fail": "worktrees-2"}
+
+
 def run_folder(run):
     """The folder of a run, given as its folder or its id. Anything outside the data folder is refused, so nothing that
     belongs to a run (copies of components, exams) ends up in a project."""

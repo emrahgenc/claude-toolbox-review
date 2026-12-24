@@ -180,15 +180,20 @@ def main():
            if os.path.isdir(os.path.join(d, "episodes")) and run_age_days(d) > b["retention_days"]]
     row(rows, "retention", "Runs past the retention period", len(old), "0 (<= %d days)" % b["retention_days"], not old)
 
-    prev = previous(run_dir)
+    prev, rules = previous(run_dir), summary.get("rules") or {}
     if prev:
         before = {r["key"]: r["value"] for r in prev.get("rows", [])}
         for r in rows:
             v0 = before.get(r["key"])
+            measure = {"security_fail": "security:fail"}.get(r["key"], r["key"])
+            if v0 is not None and rules.get(measure) != (prev.get("rules") or {}).get(measure):
+                r["note"] = "; ".join(x for x in (r["note"], "counted differently than last time") if x)
+                continue
             if isinstance(v0, (int, float)) and isinstance(r["value"], (int, float)) and v0 != r["value"]:
                 r["trend"] = "up" if r["value"] > v0 else "down"
                 r["previous"] = v0
-    out = {"run": os.path.basename(run_dir), "previous_run": prev.get("run") if prev else None, "rows": rows}
+    out = {"run": os.path.basename(run_dir), "previous_run": prev.get("run") if prev else None, "rules": rules,
+           "rows": rows}
     with open(os.path.join(run_dir, "scorecard.json"), "w", encoding="utf-8") as fh:
         json.dump(out, fh, ensure_ascii=False, indent=2)
     print("| Measure | Today | Threshold | Status | Note |")

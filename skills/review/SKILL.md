@@ -198,7 +198,7 @@ the user's wording to the recommendation yourself; ask in one line if unsure); c
    trailer.
 7. `ledger.py set <id> applied --commit <sha>` (`--commit none` outside git). **A plugin the user develops and runs as an
    installed copy** (health: "installed copy of …") still runs the old text: say so, and after they updated the plugin
-   `ledger.py edit <id> applied_at="<iso>"`, so that runs of the old copy are not counted for the new one.
+   `ledger.py edit <id> applied_at=now`, so that runs of the old copy are not counted for the new one.
 8. **Target:** pick the measure that proves this recommendation's promise (`metrics.py` names, e.g.
    `skill:<name>:pushes_per_episode`, `always_loaded_tokens`, `security:prod_guard`, `knowledge:stale_refs:<component>`)
    and record it:
@@ -207,8 +207,8 @@ the user's wording to the recommendation yourself; ask in one line if unsure); c
 9. Approved retention deletion: `retention.py --apply`.
 
 **Verification in later rounds:** `ledger.py check` judges each applied change by its own target over episodes after
-the change: REACHED → `verified`; REGRESSED → `regressed` and propose a revert; too little data → wait. When only part
-of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
+the change: REACHED → `verified`; REGRESSED → `regressed` and propose a revert; too little data → wait; "counted
+differently than the baseline" → no verdict: record the target again with this run as baseline. When only part of a change could be applied (a step only the user can do in an app), write it to `check_note` and say so.
 
 ## Step 7 — Close the round
 

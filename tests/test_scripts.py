@@ -6,11 +6,13 @@ import glob
 import importlib.util
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import fakehome
@@ -302,31 +304,54 @@ class OutwardWritesTest(unittest.TestCase):
     def setUpClass(cls):
         cls.c = script_module("collect_episodes")
 
+    def writes(self, cases):
+        for cmd, want in cases:
+            self.assertEqual(tuple(self.c.outward_writes(cmd).values()), want, cmd)   # pushes, glab, gh
+
     def test_forge_writes(self):
-        w = lambda cmd: tuple(self.c.forge_writes(cmd)[k] for k in ("glab", "gh"))
-        for cmd, want in (
-                ("glab mr create --fill", (1, 0)), ("glab mr view 3", (0, 0)), ("glab mr list | head", (0, 0)),
-                ("glab api -X POST projects/1/notes -f body=x", (1, 0)), ("glab api --method=DELETE projects/1", (1, 0)),
-                ("glab api projects/1/notes \\\n  -X POST", (1, 0)),                     # the method on the next line
-                ("glab api projects/1 | jq .name", (0, 0)), ("glab api x | grep -F -f words", (0, 0)),
-                ("gh api repos/a/b/issues -f title=x", (0, 1)),                         # fields without a method: POST
-                ("gh api -X GET search/issues -f q=x", (0, 0)),
-                ("gh api graphql -f query='query { viewer { login } }'", (0, 0)),
-                ("gh api graphql -f query='\nmutation { addStar }'", (0, 1)),
-                ("gh pr view 3 && gh pr merge 3 --squash", (0, 1)), ("gh run list; gh release create v1", (0, 1))):
-            self.assertEqual(w(cmd), want, cmd)
+        self.writes((
+            ("glab mr create --fill", (0, 1, 0)), ("glab mr view 3", (0, 0, 0)), ("glab mr -R a/b note 3 -m hi", (0, 1, 0)),
+            ("glab mr note list 3", (0, 0, 0)), ("glab api -X POST projects/1/notes -f body='a; b | c'", (0, 1, 0)),
+            ("glab api --method=DELETE projects/1", (0, 1, 0)), ("glab api projects/1/notes \\\n  -X POST", (0, 1, 0)),
+            ("glab api projects/1 | jq -f names.jq", (0, 0, 0)), ("glab api projects/1/notes --form a=b", (0, 1, 0)),
+            ("gh api repos/a/b/issues -f title=x", (0, 0, 1)),                 # fields without a method: POST
+            ("gh api repos/a/b; cut -f 2 names", (0, 0, 0)), ("gh api -X GET search/issues -f q=x", (0, 0, 0)),
+            ('gh api repos/a/b/issues --jq ".[] | .id" -X POST', (0, 0, 1)),
+            ("gh api --paginate graphql -f query='query { mutationCount }'", (0, 0, 0)),
+            ("gh api graphql -f query='\nmutation { addStar }'", (0, 0, 1)),
+            ("gh -R a/b pr create", (0, 0, 1)), ("gh pr create --dry-run", (0, 0, 0)), ("gh pr create --help", (0, 0, 0)),
+            ("gh pr view 3 && gh pr merge 3 --squash", (0, 0, 1)), ("if true; then gh release create v1; fi", (0, 0, 1)),
+            ("URL=$(gh pr create --fill)", (0, 0, 1)), ('echo "$(glab api -X PUT projects/1)"', (0, 1, 0)),
+            ("echo 3 | xargs -n 1 gh pr close", (0, 0, 1))))
 
     def test_pushes(self):
-        n = lambda cmd: len(self.c.GIT_PUSH_RE.findall(cmd))
-        for cmd in ("git push", "git -C /tmp/x push origin main", "git -c user.name=x push", "git --no-pager push"):
-            self.assertEqual(n(cmd), 1, cmd)
-        for cmd in ("git stash push -m x", "git push --dry-run", "git log --grep push"):
-            self.assertEqual(n(cmd), 0, cmd)
+        self.writes((
+            ("git push", (1, 0, 0)), ("git -C '/my repo' push origin main", (1, 0, 0)), ("git --no-pager push", (1, 0, 0)),
+            ('git -c user.name="A B" push', (1, 0, 0)), ("git stash push -m x", (0, 0, 0)), ("git push -n", (0, 0, 0)),
+            ("git push \\\n --dry-run", (0, 0, 0)), ("git log --grep push", (0, 0, 0)), ("bash -lc 'git push'", (1, 0, 0)),
+            ("sudo -u me git push", (1, 0, 0)), ("timeout 60 git push 2>&1 | tail -2", (1, 0, 0))))
 
-    def test_an_order_to_send_is_an_approval_and_new_text_is_not(self):
-        for text in ("write it", "post them all", "merge it", "yaz", "hepsini yaz", "birleştir."):
+    def test_commands_that_are_only_text_do_not_count(self):
+        self.writes((
+            ('rg "gh pr create" .', (0, 0, 0)), ("grep -rn 'git push' .", (0, 0, 0)), ("# git push\nls", (0, 0, 0)),
+            ("git commit -m 'Explain git push; gh pr merge'", (0, 0, 0)), ("cat > notes <<EOF\ngit push\nEOF", (0, 0, 0)),
+            ("git commit -F - <<'EOF'\nDo gh pr merge\nEOF\ngit push", (1, 0, 0)),
+            ("git commit -m \"$(cat <<'EOF'\ngh pr merge (later)\nEOF\n)\" && gh pr merge 3", (0, 0, 1))))
+
+    def test_a_long_command_is_read_quickly(self):
+        start = time.time()
+        for part, n in (("git push ", 4000), ("git -c ", 4000), ("<<A\n", 3000), ('"$(', 900), ("1", 60)):
+            self.c.outward_writes("gh " + part * n)
+            self.c.classify(part * n + "x")
+        self.assertLess(time.time() - start, 5)
+
+    def test_an_order_to_send_is_an_approval_and_a_condition_is_not(self):
+        for text in ("write it", "post them all", "merge it now please.", "do it", "yaz", "hepsini yaz", "birleştir.",
+                     "gönderelim", "başlayalım", "onaylıyorum", "uygula", "1, 3", "b"):
             self.assertEqual(self.c.classify(text), "approval", text)
-        for text in ("write the report again", "merge the two tables", "yaz ama daha kısa olsun"):
+        for text in ("write the report again", "merge the two tables", "yaz ama daha kısa olsun", "send it to me first",
+                     "merge it but fix the title first", "write it again, but shorter", "merge all three files into one",
+                     "gönderme", "başlama", "uygulama", "onaylamıyorum", "1, 3 but not 4"):
             self.assertEqual(self.c.classify(text), "correction", text)
 
 
@@ -381,26 +406,53 @@ class SetupTest(unittest.TestCase):
         self.enable(False)   # only the source folder is left, and nothing loads from there
         self.assertEqual(self.sensor("inventory")[0]["always_loaded"]["agent_descriptions"], before["agent_descriptions"])
 
+    def test_what_loads_does_not_depend_on_what_is_maintained(self):
+        """Links, the folder it was linked from, exclusions: a session reads what lies in ~/.claude."""
+        own = os.path.join(self.tmp, "own")
+        fakehome.write(os.path.join(own, "skills", "linked", "SKILL.md"), fakehome.skill_md("linked", "k" * 70))
+        fakehome.write(os.path.join(own, "agents", "helper.md"), "---\nname: helper\ndescription: %s\n---\n" % ("h" * 30))
+        before = self.sensor("inventory")[0]["always_loaded"]
+        os.makedirs(os.path.join(self.claude, "agents"), exist_ok=True)
+        os.symlink(os.path.join(own, "skills", "linked"), os.path.join(self.claude, "skills", "linked"))
+        os.symlink(os.path.join(own, "agents", "helper.md"), os.path.join(self.claude, "agents", "helper.md"))
+        for maintained in ({}, {"exclude": ["linked", "helper"]}, {"auto_discover": False},
+                           {"extra_skill_dirs": [os.path.join(own, "skills")], "extra_agent_dirs": [os.path.join(own, "agents")]}):
+            fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps({"maintained": maintained}))
+            now = self.sensor("inventory")[0]["always_loaded"]
+            self.assertEqual((now["personal_skill_descriptions"] - before["personal_skill_descriptions"],
+                              now["agent_descriptions"] - before["agent_descriptions"]), (70, 30), maintained)
+
+    def test_an_odd_list_of_installed_plugins_stops_no_sensor(self):
+        fakehome.write(os.path.join(self.claude, "scheduled-tasks", "t", "SKILL.md"), "Run /tool:typed.\n")
+        for odd in ({"plugins": {"tool@market": {"installPath": "/x"}, "b@m": [], "c@m": ["x"]}}, {"plugins": []}, []):
+            fakehome.write(os.path.join(self.claude, "plugins", "installed_plugins.json"), json.dumps(odd))
+            self.sensor("inventory")
+            self.assertEqual(self.rows("health", "check itself"), [], odd)
+
     def test_an_installed_copy_behind_its_source_is_noticed(self):
         src = self.plugin()
         self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
         fakehome.write(os.path.join(src, "README.md"), "Not loaded by any session.\n")
         self.assertEqual([c["status"] for c in self.rows("health", "installed copy of tool")], ["OK"])
         fakehome.write(os.path.join(src, "skills", "ask", "SKILL.md"), fakehome.skill_md("ask", "Better."))
+        fakehome.write(os.path.join(src, "skills", "new", "SKILL.md"), fakehome.skill_md("new", "Not in git yet."))
+        fakehome.write(os.path.join(src, "scripts", "guard.py"), "print('a hook may run this')\n")
         row = self.rows("health", "installed copy of tool")[0]
         self.assertEqual(row["status"], "WARN")
-        self.assertIn("in 1 file(s)", row["reason"])
+        self.assertIn("in 3 file(s)", row["reason"])
 
     def test_a_scheduled_task_that_calls_a_typed_only_skill(self):
         self.plugin()
         task = lambda name, body: fakehome.write(os.path.join(self.claude, "scheduled-tasks", name, "SKILL.md"),
                                                  "---\nname: %s\ndescription: /tool:typed\n---\n\n%s\n" % (name, body))
         task("bad", "Run /tool:typed --weekly and report.")
+        task("wordy", "Run the skill tool:typed --weekly.")
+        task("quoted", 'Use the skill "tool:typed".')
         task("good", "Run /tool:ask. Notes are in ~/notes/tool:typed and /tool:typed-notes.")
         rows = {c["name"].split()[-1]: c for c in self.rows("health", "scheduled task")}
-        self.assertEqual(rows["bad"]["status"], "WARN")
+        self.assertEqual({k: c["status"] for k, c in rows.items()},
+                         {"bad": "WARN", "wordy": "WARN", "quoted": "WARN", "good": "OK"})
         self.assertIn("/tool:typed", rows["bad"]["reason"])
-        self.assertEqual(rows["good"]["status"], "OK")
 
     def test_files_that_come_and_go_are_not_stale_paths(self):
         fakehome.write(os.path.join(self.claude, "skills", "demo-skill", "SKILL.md"), fakehome.skill_md(
@@ -421,8 +473,50 @@ class SetupTest(unittest.TestCase):
         found = [c for c in sec["checks"] if c["area"] == "secrets" and "worktree" in c["name"]]
         self.assertEqual(len(found), 1)
         self.assertEqual(len(found[0]["files"]), 3)
+        self.assertRegex(found[0]["files"][0], r"settings\.local\.json: lines 1$")
         self.assertIn("one, three, two", found[0]["reason"])
         self.assertNotIn(fakehome.fake_secret(), json.dumps(sec) + out)
+
+
+    def settings(self, folder, **perms):
+        fakehome.write(os.path.join(folder, ".claude", "settings.local.json"), json.dumps({"permissions": perms}))
+
+    def test_projects_with_the_same_name_are_judged_one_by_one(self):
+        a, b = os.path.join(self.tmp, "a", "app"), os.path.join(self.tmp, "b", "app")
+        self.settings(a, allow=["Bash(ls:*)"])
+        self.settings(b, allow=["Bash(*)"], defaultMode="bypassPermissions")
+        for p in (a, b):
+            self.settings(os.path.join(p, ".claude", "worktrees", "one"), allow=["Bash(ls:*)"])
+        self.settings(os.path.join(b, ".claude", "worktrees", "two"), allow=["Bash(ls:*)"], defaultMode="bypassPermissions")
+        fakehome.write(os.path.join(self.env["HOME"], ".claude.json"), json.dumps({"projects": {a: {}, b: {}}}))
+        sec, _ = self.sensor("security")
+        rows = {}
+        for c in sec["checks"]:
+            if "app" in c["name"]:
+                rows.setdefault(c["name"], []).append(c["status"])
+        self.assertEqual(rows, {"a/app settings.local.json": ["OK"], "b/app settings.local.json": ["FAIL", "WARN"],
+                                "a/app worktrees settings.local.json": ["OK"], "b/app worktrees settings.local.json": ["FAIL"]})
+        bypass = [c for c in sec["checks"] if c["name"] == "b/app worktrees settings.local.json"][0]
+        self.assertEqual(bypass["worktrees"], ["two"])
+        self.assertNotIn("broad:", bypass["reason"])   # that word is counted as a broad rule
+        out = run("metrics.py", [self.out, "security:broad_permission_files"], self.env).stdout
+        self.assertEqual(out.split(), ["2", "1"])      # the user's own settings and b/app
+
+    def test_a_watcher_speaks_for_its_quiet_job(self):
+        job = {"Label": "claude.demo", "ProgramArguments": ["/bin/sh"], "StartInterval": 60,
+               "StandardOutPath": os.path.join(self.tmp, "demo.log")}
+        fakehome.write(job["StandardOutPath"], "quiet\n")
+        os.utime(job["StandardOutPath"], (time.time() - 3 * 86400,) * 2)
+        os.makedirs(os.path.join(self.env["HOME"], "Library", "LaunchAgents"), exist_ok=True)
+        with open(os.path.join(self.env["HOME"], "Library", "LaunchAgents", "demo.plist"), "wb") as fh:
+            plistlib.dump(job, fh)
+        fakehome.write(os.path.join(self.tmp, "bin", "launchctl"), "#!/bin/sh\nprintf 'PID\\tStatus\\tLabel\\n-\\t0\\tclaude.demo\\n'\n")
+        os.chmod(os.path.join(self.tmp, "bin", "launchctl"), 0o755)
+        self.env["PATH"] = os.path.join(self.tmp, "bin") + os.pathsep + self.env.get("PATH", os.environ["PATH"])
+        self.assertEqual([c["status"] for c in self.rows("health", "claude.demo")], ["WARN"])
+        fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps({"watchers": [
+            {"name": "demo", "launchd_label": "claude.demo", "status_file": os.path.join(self.tmp, "none.json")}]}))
+        self.assertEqual([c["status"] for c in self.rows("health", "claude.demo")], ["OK"])
 
 
 class ForgeTest(unittest.TestCase):
@@ -432,7 +526,11 @@ class ForgeTest(unittest.TestCase):
 import json, sys
 answers = json.load(open(%r))
 path = sys.argv[-1]
-print(json.dumps(next((a for k, a in answers if k in path), [])))
+hit = [a for k, a in answers if path == k or k.endswith("*") and path.startswith(k[:-1])]
+if not hit:
+    open(%r, "a").write(path + "\\n")
+    sys.exit("404 " + path)
+print(json.dumps(hit[0]))
 """
 
     def rows(self, kind, answers):
@@ -440,37 +538,44 @@ print(json.dumps(next((a for k, a in answers if k in path), [])))
         self.addCleanup(shutil.rmtree, tmp, True)
         fakehome.write(os.path.join(tmp, "answers.json"), json.dumps(answers))
         cli = os.path.join(tmp, "bin", {"gitlab": "glab", "github": "gh"}[kind])
-        fakehome.write(cli, self.CLI % (sys.executable, os.path.join(tmp, "answers.json")))
+        fakehome.write(cli, self.CLI % (sys.executable, os.path.join(tmp, "answers.json"), os.path.join(tmp, "unknown")))
         os.chmod(cli, 0o755)
         fakehome.write(os.path.join(tmp, "data", "config.json"), json.dumps({"forge": {"type": kind}}))
         env = {"HOME": tmp, "TOOLBOX_REVIEW_DATA": os.path.join(tmp, "data"),
                "PATH": os.path.dirname(cli) + os.pathsep + os.environ.get("PATH", "")}
         out = run("forge_sensor.py", ["--run-dir", tmp], env).stdout
+        self.assertFalse(os.path.exists(os.path.join(tmp, "unknown")), "a call the forge does not know")
         with open(os.path.join(tmp, "forge.json"), encoding="utf-8") as fh:
             return json.load(fh), out
 
     def test_gitlab_names_the_failed_jobs(self):
+        mr, jobs = "projects/7/merge_requests/3/", "projects/%d/pipelines/%d/jobs?scope%%5B%%5D=failed&per_page=100"
         d, out = self.rows("gitlab", [
-            ["user", {"id": 1}], ["merge_requests?", [{"project_id": 7, "iid": 3, "title": "Limits", "state": "merged"}]],
-            ["/pipelines/11/jobs", [{"name": "lint"}, {"name": "audit", "allow_failure": True}]],
-            ["/pipelines/12/jobs", [{"name": "e2e"}]],
-            ["/pipelines?", [{"id": 13, "sha": "b", "status": "success"}, {"id": 12, "sha": "b", "status": "failed"},
-                             {"id": 11, "sha": "a", "status": "failed"}]]])
+            ["user", {"id": 1}], ["merge_requests?*", [{"project_id": 7, "iid": 3, "title": "Limits", "state": "merged"}]],
+            [mr + "discussions?*", []], [mr + "commits?*", []],
+            [mr + "pipelines?*", [{"id": 13, "sha": "b", "status": "success"}, {"id": 12, "sha": "b", "status": "failed"},
+                                  {"id": 11, "sha": "a", "status": "failed", "project_id": 9}]],    # ran in a fork
+            [jobs % (9, 11), [{"name": "lint"}, {"name": "audit", "allow_failure": True}]],
+            [jobs % (7, 12), [{"name": "e2e"}]]])
         row = d["mrs"][0]
         self.assertEqual((row["failed_pipelines"], row["failed_jobs"], row["failed_same_commit_passed"]), (2, ["e2e", "lint"], 1))
         self.assertIn("passed on the same commit: 1", out)
 
-    def test_github_cancelled_is_not_failed(self):
-        run_ = lambda name, end: {"name": name, "conclusion": end}
-        d, _ = self.rows("github", [
-            ["user", {"login": "dev"}],
-            ["search/issues", {"items": [{"number": 5, "repository_url": "https://api.example.com/repos/a/b", "state": "open"}]}],
-            ["/check-runs", {"check_runs": [run_("mac", "cancelled"), run_("mac", "success"), run_("unit", "failure"),
-                                            run_("unit", "success"), run_("lint", "failure")]}],
-            ["pulls/5/", []], ["pulls/5", {"head": {"sha": "c"}}]])
+    def test_github_sees_a_failure_that_was_run_again(self):
+        run_ = lambda n, suite, name, end: {"id": n, "check_suite": {"id": suite}, "name": name, "conclusion": end}
+        pull = "repos/a/b/pulls/5"
+        found = [["user", {"login": "dev"}], [pull, {"head": {"sha": "c"}}], [pull + "/comments?*", []], [pull + "/commits?*", []],
+                 ["search/issues?*", {"items": [{"number": 5, "repository_url": "https://api.example.com/repos/a/b", "state": "open"}]}]]
+        checks = "repos/a/b/commits/c/check-runs?filter=all&per_page=100"
+        runs = [run_(4, 1, "unit", "success"), run_(1, 1, "unit", "failure"), run_(2, 1, "mac", "cancelled"),
+                run_(3, 2, "test", "failure"), run_(5, 1, "test", "success")]     # two workflows with a check "test"
+        d, _ = self.rows("github", found + [[checks, {"check_runs": runs}]])
         row = d["mrs"][0]
-        self.assertEqual((row["failed_pipelines"], row["failed_jobs"], row["failed_same_commit_passed"]), (2, ["lint", "unit"], 1))
-        self.assertEqual(d["total"]["failed_jobs"], [["lint", 1], ["unit", 1]])
+        self.assertEqual((row["failed_pipelines"], row["failed_jobs"], row["failed_same_commit_passed"], row["last_pipeline"]),
+                         (2, ["test", "unit"], 1, "failed"))
+        self.assertEqual(d["total"]["failed_jobs"], [["test", 1], ["unit", 1]])
+        d, _ = self.rows("github", found + [[checks, {"check_runs": runs[:3]}]])
+        self.assertEqual(d["mrs"][0]["last_pipeline"], "success")
 
 
 class TextsTest(unittest.TestCase):
@@ -1833,28 +1938,75 @@ class LedgerRuleChangeTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_a_measure_that_cannot_be_recounted_is_neither_progress_nor_regression(self):
+    def old_run(self, rules=None):
+        """A home with one applied change and one run with four unapproved writes in one episode."""
         tmp = tempfile.mkdtemp(prefix="toolbox-review-rule-")
         self.addCleanup(shutil.rmtree, tmp, True)
         env, paths = fakehome.build(tmp)
         run_dir = os.path.join(paths["data"], "runs", "20261101-000000")
-        ep = {"start": "2026-11-20T10:00:00Z", "signals": [], "actions": {"writes_without_approval": 4}}
+        say = lambda text, cls: {"kind": "user", "class": cls, "text": text, "after_replies": 0}
+        ep = {"start": "2026-11-20T10:00:00Z", "signals": [say("write it", "correction"), say("no, shorter", "correction")],
+              "actions": {"writes_without_approval": 4, "git_push": 2}}
         fakehome.write(os.path.join(run_dir, "episodes", "demo-skill.json"), json.dumps([ep]))
-        fakehome.write(os.path.join(run_dir, "summary.json"), json.dumps({"skills": {}}))
+        fakehome.write(os.path.join(run_dir, "summary.json"), json.dumps({"skills": {}, "rules": rules or {}}))
+        return env, paths, run_dir
 
-        def check(**target):
-            t = dict({"name": "skill:demo-skill:writes_without_approval", "baseline": 1, "baseline_n": 1, "goal": 0,
-                      "baseline_run": "20261101-000000", "direction": "down", "min_n": 1}, **target)
-            fakehome.write(os.path.join(paths["data"], "ledger.json"), json.dumps({"meta": {}, "recs": [
-                {"id": "T1", "component": "demo-skill", "status": "applied", "applied_at": "2026-11-10T00:00:00+00:00",
-                 "target_metric": t}]}))
-            return run("ledger.py", ["check", "20261101-000000"], env).stdout
+    def check_target(self, home, measure, applied_at="2026-11-10T00:00:00+00:00", **target):
+        env, paths, _ = home
+        t = dict({"name": measure, "baseline": 1, "baseline_n": 1, "goal": 0, "baseline_run": "20261101-000000",
+                  "direction": "down", "min_n": 1}, **target)
+        fakehome.write(os.path.join(paths["data"], "ledger.json"), json.dumps({"meta": {}, "recs": [
+            {"id": "T1", "component": "demo-skill", "status": "applied", "applied_at": applied_at, "target_metric": t}]}))
+        return run("ledger.py", ["check", "20261101-000000"], env).stdout
 
-        old = check()                                   # counted before GitHub and new merge requests counted as writes
-        self.assertIn("not yet", old)
-        self.assertIn("older rule", old)
-        self.assertIn("REGRESSED", check(rule="forge-writes-2"))   # counted the same way: a real change for the worse
-        self.assertIn("REACHED", check(goal=4))
+    def test_a_measure_that_cannot_be_recounted_gets_no_verdict(self):
+        rules = load_config_module().counting_rules()
+        home = self.old_run(rules)
+        for measure in ("skill:demo-skill:writes_without_approval", "skill:demo-skill:pushes_per_episode"):
+            rule = rules[measure.split(":")[-1]]
+            for goal, same, other in ((0, "REGRESSED", "not yet"), (9, "REACHED", "goal met")):
+                self.assertIn(same, self.check_target(home, measure, goal=goal, rule=rule))
+                out = self.check_target(home, measure, goal=goal)       # a baseline from before the rule
+                self.assertIn(other, out)
+                self.assertIn("no verdict", out)
+                self.assertNotRegex(out, "REACHED|REGRESSED")
+        old = self.old_run()                                            # both counted the old way: they compare
+        self.assertIn("REGRESSED", self.check_target(old, "skill:demo-skill:pushes_per_episode"))
+
+    def test_every_changed_count_has_a_rule(self):
+        m = script_module("metrics")
+        for name in ("always_loaded_tokens", "always_loaded:total_chars", "always_loaded:personal_skill_descriptions",
+                     "always_loaded:plugin_skill_descriptions", "always_loaded:agent_descriptions",
+                     "security:broad_permission_files", "skill:a:b:pushes_per_episode", "skill:a:writes_without_approval",
+                     "skill:a:corrections_per_episode"):
+            self.assertTrue(m.rule(name), name)
+        self.assertIsNone(m.rule("security:prod_guard"))
+
+    def test_old_corrections_are_judged_with_today_s_words(self):
+        env, _, run_dir = self.old_run()
+        out = run("metrics.py", [run_dir, "skill:demo-skill:corrections_per_episode"], env).stdout
+        self.assertEqual(out.split(), ["1.0", "1"])    # "write it" was stored as a correction and is an order
+
+    def test_a_moment_without_a_zone_does_not_break_the_check(self):
+        home = self.old_run()
+        self.check_target(home, "skill:demo-skill:pushes_per_episode", applied_at="2026-11-10T12:00")   # an older ledger
+        for given in ("2026-11-10T12:00", "2026-11-10", "2026-11-10T12:00:00Z", "now"):
+            run("ledger.py", ["edit", "T1", "applied_at=" + given], home[0])
+            self.assertRegex(json.load(open(os.path.join(home[1]["data"], "ledger.json")))["recs"][0]["applied_at"],
+                             r"^2026-\d\d-\d\dT[\d:]+\+00:00$")
+            run("ledger.py", ["check", "20261101-000000"], home[0])
+        self.assertNotEqual(run("ledger.py", ["edit", "T1", "applied_at=soon"], home[0], check=False).returncode, 0)
+
+    def test_the_scorecard_shows_no_trend_between_two_ways_of_counting(self):
+        env, paths, run_dir = self.old_run()
+        fakehome.write(os.path.join(run_dir, "inventory.json"), json.dumps({"always_loaded": {"approx_tokens": 3000}}))
+        for before, trend in (({}, False), ({"always_loaded_tokens": "x"}, True)):
+            fakehome.write(os.path.join(run_dir, "summary.json"), json.dumps({"rules": {"always_loaded_tokens": "x"}}))
+            fakehome.write(os.path.join(paths["data"], "runs", "20261001-000000", "scorecard.json"), json.dumps(
+                {"run": "20261001-000000", "rules": before, "rows": [{"key": "always_loaded_tokens", "value": 5000}]}))
+            out = run("scorecard.py", [run_dir], env).stdout
+            self.assertEqual("(was 5000)" in out, trend)
+            self.assertEqual("counted differently than last time" in out, not trend)
 
 
 if __name__ == "__main__":

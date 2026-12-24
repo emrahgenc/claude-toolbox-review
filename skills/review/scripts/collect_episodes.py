@@ -258,46 +258,156 @@ def token_block(calls):
 # command) or a correction/steer. Only corrections count as "the skill needed fixing". Built-in words cover English
 # and Turkish; add your own with config approval_words.
 _APPROVAL_WORDS = [r"yes", r"yep", r"ok(?:ay)?", r"sure", r"go(?: ahead)?\b", r"lgtm", r"approve\w*", r"proceed",
-                   r"continue", r"send it", r"ship it", r"do it", r"sounds good", r"perfect", r"great", r"thanks?",
+                   r"continue", r"sounds good", r"perfect", r"great", r"thanks?",
+                   # an order to send what was just shown, and nothing more: "send it to me first" steers
+                   r"(?:do|ship|send|write|post|submit|publish|merge) (?:it|them|all|both)(?: all| now| please)*(?=[\s.!]*$)",
                    r"thank you", r"all\b", r"both\b", r"recommended",
-                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay\w*", r"gönder", r"başla", r"yap\b", r"yapalım",
-                   r"uygula", r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*",
-                   r"önerilen",
-                   # an order to send what was just shown; the same verb with an object of its own is new text
-                   r"(?:write|post|send|submit|publish|merge) (?:it|them|all|both)\b",
-                   r"(?:yaz|paylaş|yayınla|birleştir)(?=[\s.!]*$)"] + [w for w in CFG.config().get("approval_words", [])]
+                   # not the negated verbs: "gönderme" is "do not send"
+                   r"evet", r"tamam\w*", r"olur", r"devam", r"onay(?!la(?:ma|mı))\w*", r"gönder(?!me)\w*",
+                   r"başla(?!ma)\w*", r"yap\b", r"yapalım", r"uygula(?!ma)\w*", r"aynen", r"harika", r"süper", r"güzel", r"teşekkür\w*", r"sağ ?ol", r"hepsi\w*",
+                   r"önerilen", r"(?:yaz|paylaş|yayınla|birleştir)(?=[\s.!]*$)"] + [w for w in CFG.config().get("approval_words", [])]
 APPROVAL_RE = re.compile(r"(?i)^\s*(" + "|".join(_APPROVAL_WORDS) + ")")
-CHOICE_RE = re.compile(r"^\s*([0-9]+[\s,.-]*)+$|^\s*[a-dA-D]\s*$")
+CHOICE_RE = re.compile(r"^\s*[0-9][0-9\s,.-]*$|^\s*[a-dA-D]\s*$")
 NEW_WORK_RE = re.compile(r"(^|\s)/[a-z][\w:-]{2,}")
-# Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash.
-GIT_PUSH_RE = re.compile(r"\bgit(?:\s+-[cC]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+push\b(?![^\n;&|]*\s--dry-run\b)")
-FORGE_VERB_RE = {
-    "glab": re.compile(r"\bglab\s+(?:mr\s+(?:create|new|note|update|merge|approve|revoke|rebase|close|reopen)|"
-                       r"issue\s+(?:create|new|note|update|close|reopen|delete)|release\s+(?:create|upload|delete)|"
-                       r"ci\s+(?:run|retry|trigger|cancel))\b"),
-    "gh": re.compile(r"\bgh\s+(?:pr\s+(?:create|comment|review|merge|edit|close|reopen|ready|update-branch)|"
-                     r"issue\s+(?:create|comment|edit|close|reopen|delete|transfer)|"
-                     r"release\s+(?:create|edit|upload|delete)|workflow\s+run|run\s+(?:rerun|cancel)|"
-                     r"repo\s+(?:create|edit|delete|rename|archive)|gist\s+(?:create|edit|delete))\b")}
-FORGE_API_RE = re.compile(r"\b(glab|gh)\s+api\b(.*?)(?=\s(?:\||\|\||&&|;)\s|\n|$)")
-API_METHOD_RE = re.compile(r"\s(?:-X|--method)[ =]?\s*[\"']?([A-Za-z]+)")
-API_FIELD_RE = re.compile(r"\s(?:-f|-F|--field|--raw-field|--input)\b")
+# Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash. The command is read
+# the way a shell reads it, because the words also stand in searches, commit messages and texts that are only quoted.
+HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:.*?\n)??[ \t]*\2[ \t]*(?=\n|\)|$)", re.S)
+SHELL_WORDS = {"sudo", "env", "time", "command", "nohup", "exec", "then", "do", "else", "elif", "if", "while", "until",
+               "!", "{", "xargs", "timeout"}
+# Options of these that take the next word, so that it is not read as the command.
+WRAPPER_VALUE = {"sudo": {"-u", "-g", "-h", "-p", "-C"}, "env": {"-u", "-C", "-S"}, "timeout": {"-s", "-k"},
+                 "xargs": {"-n", "-P", "-I", "-L", "-s", "-d", "-a", "-E"}}
+FORGE_WRITES = {
+    "glab": {"mr": "create new note update merge approve revoke rebase close reopen delete", "release": "create upload delete",
+             "issue": "create new note update close reopen delete", "ci": "run retry trigger cancel",
+             "label": "create", "variable": "set update delete", "repo": "create fork delete"},
+    "gh": {"pr": "create comment review merge edit close reopen ready update-branch lock unlock",
+           "issue": "create comment edit close reopen delete transfer lock unlock pin unpin",
+           "release": "create edit upload delete", "workflow": "run enable disable", "run": "rerun cancel delete",
+           "repo": "create edit delete rename archive fork sync", "gist": "create edit delete",
+           "label": "create edit delete clone", "secret": "set delete", "variable": "set delete"}}
+# Options of `gh api` / `glab api` that take a value as the next word.
+API_VALUE = {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--form", "--input", "-H", "--header", "-q", "--jq",
+             "-t", "--template", "-p", "--preview", "--cache", "--hostname", "--output"}
+API_FIELDS = {"-f", "-F", "--field", "--raw-field", "--form", "--input"}
 
 
-def forge_writes(cmd):
-    """{"glab": n, "gh": n}: writes to a forge in one shell command. Both CLIs send POST when `api` gets fields and no
-    method; a GraphQL call is a write only when it is a mutation."""
-    cmd = (cmd or "").replace("\\\n", " ")
-    out = {cli: len(rx.findall(cmd)) for cli, rx in FORGE_VERB_RE.items()}
-    for cli, rest in FORGE_API_RE.findall(cmd):
-        method = API_METHOD_RE.search(rest)
-        if re.match(r"\s+[\"']?/?graphql\b", rest):
-            write = "mutation" in cmd   # the query often starts on a line of its own
-        elif method:
-            write = method.group(1).upper() in ("POST", "PUT", "PATCH", "DELETE")
+def simple_commands(text):
+    """The simple commands of a shell text as lists of words: quotes resolved, here-documents and comments left out,
+    command substitutions as commands of their own. Not a shell: it only has to find who is called with what."""
+    text = HEREDOC_RE.sub(r"\3", text.replace("\\\n", " "))
+    out, words, word, quote, i = [], [], None, "", 0
+
+    def end_word():
+        nonlocal word
+        if word is not None:
+            words.append(word)
+            word = None
+
+    def end_command():
+        nonlocal words
+        end_word()
+        if words:
+            out.append(words)
+            words = []
+
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == quote:
+                quote = ""
+            elif c == "\\" and quote == '"' and i + 1 < len(text):
+                i += 1
+                word += text[i]
+            elif quote == '"' and text.startswith("$(", i):
+                depth, j = 1, i + 2
+                while j < len(text) and depth:
+                    depth += {"(": 1, ")": -1}.get(text[j], 0)
+                    j += 1
+                out.extend(simple_commands(text[i + 2:j - 1]))
+                i = j - 1
+            else:
+                word += c
+        elif c in "'\"":
+            quote, word = c, word or ""
+        elif c == "\\" and i + 1 < len(text):
+            i += 1
+            word = (word or "") + text[i]
+        elif c == "&" and (text[i - 1:i] == ">" or text[i + 1:i + 2] == ">"):   # 2>&1, &>file
+            word = (word or "") + c
+        elif c in "\n;|&()`":
+            end_command()
+        elif c.isspace():
+            end_word()
+        elif c == "#" and word is None:
+            while i + 1 < len(text) and text[i + 1] != "\n":
+                i += 1
         else:
-            write = bool(API_FIELD_RE.search(rest))
-        out[cli] += write
+            word = (word or "") + c
+        i += 1
+    end_command()
+    return out
+
+
+def api_write(args):
+    """Whether `gh api` / `glab api` with these arguments writes. Both send POST when they get fields and no method; a
+    GraphQL call is a write only when its query is a mutation."""
+    method, fields, endpoint, i = "", [], "", 0
+    while i < len(args):
+        a = args[i]
+        name, eq, value = a.partition("=") if a.startswith("--") else (a[:2], len(a) > 2, a[2:].lstrip("="))
+        if name in API_VALUE and a.startswith("-"):
+            if not eq:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            if name in ("-X", "--method"):
+                method = value.upper()
+            elif name in API_FIELDS:
+                fields.append(value)
+        elif not a.startswith("-") and not endpoint:
+            endpoint = a
+        i += 1
+    if endpoint.strip("/") == "graphql":
+        return any(re.match(r"query=(?:\s|#[^\n]*\n)*mutation\b", f) for f in fields)
+    return method in ("POST", "PUT", "PATCH", "DELETE") if method else bool(fields)
+
+
+def outward_writes(cmd):
+    """{"git_push": n, "gitlab_write": n, "github_write": n} for one Bash call."""
+    out = {"git_push": 0, "gitlab_write": 0, "github_write": 0}
+    if not re.search(r"\b(?:push|glab|gh)\b", cmd or ""):
+        return out
+    for words in simple_commands(cmd):
+        while words and (words[0] in SHELL_WORDS or re.match(r"^\w+=", words[0])):
+            wrapper, words = words[0], words[1:]
+            if wrapper in WRAPPER_VALUE:   # its own options come first, and the duration of `timeout`
+                while words and (words[0].startswith("-") or re.match(r"^[\d.]+[smhd]?$", words[0])):
+                    words = words[2:] if words[0] in WRAPPER_VALUE[wrapper] else words[1:]
+        if not words:
+            continue
+        tool, args = os.path.basename(words[0]), words[1:]
+        if tool in ("bash", "sh", "zsh") and len(args) > 1 and re.match(r"^-\w*c$", args[0]):
+            for k, n in outward_writes(args[1]).items():
+                out[k] += n
+        elif tool == "git":
+            while args and args[0].startswith("-"):
+                args = args[2:] if args[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else args[1:]
+            out["git_push"] += args[:1] == ["push"] and not {"--dry-run", "-n", "--help", "-h"} & set(args)
+        elif tool in FORGE_WRITES:
+            if args[:1] == ["api"]:
+                write = api_write(args[1:])
+            else:
+                plain, i = [], 0
+                while i < len(args):   # -R owner/repo may stand anywhere, also before the verb
+                    if args[i] in ("-R", "--repo", "--hostname"):
+                        i += 1
+                    elif not args[i].startswith("-"):
+                        plain.append(args[i])
+                    i += 1
+                noun, verb, rest = (plain + ["", "", ""])[:3]
+                write = (verb in FORGE_WRITES[tool].get(noun, "").split() and not (verb == "note" and rest in ("list", "view"))
+                         and not {"--help", "-h", "--dry-run"} & set(args))
+            out["gitlab_write" if tool == "glab" else "github_write"] += write
     return out
 
 
@@ -340,9 +450,7 @@ class Episode(object):
             self.d["actions"]["writes_unattended"] = 0
 
     def note_command(self, cmd):
-        forge = forge_writes(cmd)
-        for key, n in (("git_push", len(GIT_PUSH_RE.findall(cmd or ""))), ("gitlab_write", forge["glab"]),
-                       ("github_write", forge["gh"])):
+        for key, n in outward_writes(cmd).items():
             if n:
                 self.d["actions"][key] += n
                 if self.d["trigger"] == "headless":
@@ -842,7 +950,7 @@ def main():
     run_id = until.strftime("%Y%m%d-%H%M%S")
     summary = {"run_id": run_id, "since": since.isoformat(), "until": until.isoformat(),
                "transcripts_scanned": len(files), "claude_versions_seen": versions,
-               "followup_window": FOLLOWUP_WINDOW,
+               "followup_window": FOLLOWUP_WINDOW, "rules": CFG.counting_rules(),
                "always_loaded_description_chars": sum(v.get("description_chars", 0) for v in per.values()),
                "skills": per, "feedback_memories": fb, "usage": stats}
 

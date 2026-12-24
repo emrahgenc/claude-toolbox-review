@@ -17,12 +17,13 @@
    folders). Ask whether a project folder among them is the user's own rather than a team's; if so, add its
    `.claude/skills` and `.claude/agents` to `maintained.extra_skill_dirs` and `maintained.extra_agent_dirs`.
 5. Offer a weekly unattended round. Create it only on a yes: in the desktop app with the scheduled-tasks tool, elsewhere
-   tell the user how (cron, launchd or a timer that runs `claude -p`). Not in the cloud (`/schedule`): transcripts and
+   tell the user how (cron, launchd or a timer). Not in the cloud (`/schedule`): transcripts and
    setup are on this machine only. The prompt is "Run the skill toolbox-review:scheduled", **not**
    `/toolbox-review:review --scheduled`: that skill starts only when a person types it, and a task that names it gets the
-   words instead of the skill. A task from an earlier setup that still does: offer to correct its prompt. Say that
-   scheduled runs only write a report. If the data folder lies under a `.claude` folder, say also: Claude Code asks
-   before every write there, whatever the allow rules, so a round with nobody to answer may end without its report; it
-   needs a permission mode that decides by itself (auto), or the data folder elsewhere (`TOOLBOX_REVIEW_DATA`, see
-   docs/configuration.md). The choice is the user's; do not change their settings for it.
+   words instead of the skill. (`claude -p "/toolbox-review:scheduled"` counts as typed.) A task from an earlier setup
+   that still does: offer to correct its prompt. Say that scheduled runs only write a report, and that a round with
+   nobody to answer ends at the first permission question: Claude Code asks before Claude starts the skill, and before
+   every write under a `.claude` folder, whatever the allow rules. So the task needs a permission mode that decides by
+   itself (auto), or two allow rules and the data folder elsewhere: `${CLAUDE_PLUGIN_ROOT}/docs/configuration.md`,
+   "Unattended rounds and permissions". The choice is the user's; do not change their settings for it.
 6. Ask the user to read and adjust `CHARTER.md` §2, §5 and §10; the first round will ask "charter questions" anyway.

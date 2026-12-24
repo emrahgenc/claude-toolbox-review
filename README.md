@@ -74,7 +74,8 @@ charter review). The first round is quarterly.
 
 `/toolbox-review:review` runs only when you type it. A scheduled task that names it receives the words, not the skill, so
 tasks use the small companion skill `toolbox-review:scheduled`. A task you created with version 0.2.1 or older needs its
-prompt changed to the one above.
+prompt changed to the one above. What a round needs when nobody is there to answer a permission question:
+[docs/configuration.md](docs/configuration.md#unattended-rounds-and-permissions).
 
 ### The decision menu
 

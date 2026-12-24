@@ -7,6 +7,9 @@ against its own promise instead of a generic number.
 Episode metrics can be limited to episodes that started after/before a moment (e.g. before and after a change was
 applied). n is the sample size behind the value; with too few episodes a verdict should wait.
 
+Counted differently since the baseline (config.counting_rules)? Then ledger.py counts the baseline again, or gives no
+verdict where that is impossible.
+
 Names:
   skill:<skill>:pushes_per_episode            git push commands per episode (mean)
   skill:<skill>:writes_without_approval       outward writes (pushes, glab, gh) with no approval or menu answer before
@@ -54,7 +57,8 @@ def load(path, default=None):
 
 
 def ts(s):
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    d = dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    return d.astimezone() if d and d.tzinfo is None else d   # without a zone: this machine's time
 
 
 def episode_file(run_dir, skill):
@@ -81,25 +85,41 @@ def episodes(run_dir, skill, after=None, before=None):
 
 WINDOW = int(CFG.config().get("followup_window", 3))
 
-# How each metric is counted today. A ledger target remembers the rule its baseline was counted with; when the rule
-# changes, the baseline is counted again from its run (or flagged), so a new rule never looks like an improvement.
-RULES = {"corrections_per_episode": "followup-window-%d" % WINDOW,
-         "first_turn_total_cost_median": "subagents-1", "subagent_cost_median": "subagents-1",
-         "writes_without_approval": "forge-writes-2",               # 2: GitHub, `glab mr create`, api calls with fields
-         # 2: only descriptions that really load, and none twice
-         "always_loaded_tokens": "loaded-2", "always_loaded:personal_skill_descriptions": "loaded-2",
-         "always_loaded:plugin_skill_descriptions": "loaded-2", "always_loaded:agent_descriptions": "loaded-2",
-         "security:broad_permission_files": "worktrees-together"}
-# An old run kept what these need to be counted again. For the others only the old number exists.
+RULES = CFG.counting_rules()
+# An episode keeps what these need, so an old run can be counted again. For the others only the old number exists.
 RECOUNTABLE = ("corrections_per_episode", "first_turn_total_cost_median", "subagent_cost_median")
 
 
+def measure(name):
+    return name.split(":")[-1] if name.startswith("skill:") else name
+
+
 def rule(name):
-    return RULES.get(name.split(":")[-1] if name.startswith("skill:") else name)
+    return RULES.get(measure(name))
+
+
+def counted_with(run_dir, name):
+    """The rule behind the number that `compute` returns for this run (None: before rules were written down)."""
+    if measure(name) in RECOUNTABLE or not rule(name):
+        return rule(name)
+    return ((load(os.path.join(run_dir, "summary.json"), {}) or {}).get("rules") or {}).get(measure(name))
 
 
 def recountable(name):
-    return name.split(":")[-1] in RECOUNTABLE
+    return measure(name) in RECOUNTABLE
+
+
+_collector = []
+
+
+def classify(text):
+    """The collector's judgement of a typed message, as it is today."""
+    if not _collector:
+        spec = _ilu.spec_from_file_location("tr_collect", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                       "collect_episodes.py"))
+        _collector.append(_ilu.module_from_spec(spec))
+        spec.loader.exec_module(_collector[0])
+    return _collector[0].classify(text)
 
 
 def late(g):
@@ -108,8 +128,18 @@ def late(g):
 
 
 def corrections(e):
-    return len([g for g in e.get("signals", []) if not late(g) and (g.get("class") == "correction"
-                or (not g.get("class") and g.get("kind") in ("user", "midturn", "interrupt", "denial")))])
+    """Judged from the stored words, not from the stored class: an older run knew other ways to say yes."""
+    n = 0
+    for g in e.get("signals", []):
+        kind, cls = g.get("kind"), g.get("class")
+        if late(g):
+            continue
+        if kind in ("user", "midturn") and g.get("text") and cls != "new_work":
+            cls = classify(g["text"])
+        elif not cls and kind in ("user", "midturn", "interrupt", "denial"):
+            cls = "correction"
+        n += cls == "correction"
+    return n
 
 
 def subagent_eps(eps):

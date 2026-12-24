@@ -29,8 +29,8 @@ this cause harm" with evidence, leave the finding under "Watch".
 
 1. For every FAIL and WARN, open the source and verify: the rule in the permission file, the hook script, the
    **surroundings** of a secret match (never the value), the skill section naming a production command, the launchd log.
-   A row about worktree copies stands for several files: its `files` or `worktrees` in `security.json` name them. Check one;
-   the fix has to reach all of them and the project's own file, from which new worktrees are filled.
+   A row about worktree copies stands for several files: its `files` (with line numbers) or `worktrees` in `security.json`
+   name them. Check one; the fix has to reach all of them and the project's own file, from which new worktrees are filled.
 2. Classify: **real risk** · **false alarm** (the sensor pattern misfired → propose a sensor fix) · **accepted risk**
    (deliberate; the reason is in the ledger or the text) · **watch**.
 3. Put the fix for a real risk in the right tool:

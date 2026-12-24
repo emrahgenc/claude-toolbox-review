@@ -91,28 +91,32 @@ def git_copies(results):
         check(results, "copies", "~/.claude/CLAUDE.md", "WARN", "outside any git repo")
 
 
+# Files of a plugin's repository that no session loads or runs.
+NOT_RUN = ("tests", "test", "docs", "examples", ".github", ".gitignore", "README.md", "CHANGELOG.md", "CONTRIBUTING.md",
+           "CLAUDE.md", "LICENSE")
+
+
 def installed_copies(results):
     """A plugin developed in one folder and installed from a marketplace runs from the installed copy. A change applied to
     the source does nothing until the plugin is updated, and its effect would be measured on the old text."""
-    installed = load_json(os.path.join(CLAUDE, "plugins", "installed_plugins.json")).get("plugins") or {}
     for d in PLUGINS:
         plugin = load_json(os.path.join(d, ".claude-plugin", "plugin.json")).get("name") or os.path.basename(d)
-        for key, installs in installed.items():
-            sha = (installs[0].get("gitCommitSha") if installs else "") or ""
+        for key, install in CFG.installed_plugins():
+            sha = str(install.get("gitCommitSha") or "")
             if key.split("@")[0] != plugin or not re.match(r"^[0-9a-f]{7,40}$", sha):
                 continue
-            # Other files may differ (tests, docs of a larger repository): only what a session loads counts.
-            loaded = [p for p in ("skills", "agents", "commands", "hooks", ".claude-plugin", ".mcp.json")
-                      if os.path.exists(os.path.join(d, p))]
-            rc, out, _ = run(["git", "-C", d, "diff", "--name-only", sha, "--"] + loaded)
-            changed = [l for l in out.split("\n") if l]
+            # What a session never runs may differ. Anything else counts: a hook can start a script in any folder.
+            where = ["--", "."] + [":(exclude)" + p for p in NOT_RUN]
+            rc, out, _ = run(["git", "-C", d, "diff", "--name-only", sha] + where)
+            _, new, _ = run(["git", "-C", d, "ls-files", "--others", "--exclude-standard"] + where)
+            changed = [l for l in (out + "\n" + new).split("\n") if l]
             name = "installed copy of %s" % plugin
             if rc != 0:
                 check(results, "copies", name, "WARN", "installed version %s is not in the history of %s: cannot compare" % (
-                    installs[0].get("version") or sha[:8], d.replace(HOME, "~")))
+                    install.get("version") or sha[:8], d.replace(HOME, "~")))
             elif changed:
                 check(results, "copies", name, "WARN", "version %s differs from the source folder in %d file(s): changes there "
-                      "run only after a plugin update" % (installs[0].get("version") or sha[:8], len(changed)))
+                      "run only after a plugin update" % (install.get("version") or sha[:8], len(changed)))
             else:
                 check(results, "copies", name, "OK", "same as the source folder")
 
@@ -205,8 +209,8 @@ def stale_paths(results):
 def typed_only_skills():
     """Names of the skills with disable-model-invocation: maintained ones and those of installed plugins."""
     files = dict(CFG.personal_skills())
-    for key, installs in (load_json(os.path.join(CLAUDE, "plugins", "installed_plugins.json")).get("plugins") or {}).items():
-        for p in glob.glob(os.path.join((installs or [{}])[0].get("installPath") or "-", "skills", "*", "SKILL.md")):
+    for key, install in CFG.installed_plugins():
+        for p in glob.glob(os.path.join(install.get("installPath") or "-", "skills", "*", "SKILL.md")):
             files["%s:%s" % (key.split("@")[0], os.path.basename(os.path.dirname(p)))] = p
     out = set()
     for name, p in files.items():
@@ -220,6 +224,13 @@ def typed_only_skills():
     return out
 
 
+def named(skill):
+    """Finds a call of this skill in a prompt: "/name", "skill name", and a plugin's skill also as plain "plugin:name",
+    because no other word looks like that. Not a part of a path or of a longer name."""
+    before = r"(?<![\w/.:~-])/%s" % ("?" if ":" in skill else "")
+    return re.compile(r"(?:%s|\bskill\s+[\"'`]?)%s(?![\w:/-])" % (before, re.escape(skill)))
+
+
 def scheduled_tasks(results):
     """A scheduled task may only start skills that Claude may start. With any other, the task receives the words
     "/plugin:skill" and has to guess: no skill text, none of its permissions."""
@@ -231,17 +242,18 @@ def scheduled_tasks(results):
                 body = re.sub(r"^---\n.*?\n---\n", "", fh.read(), count=1, flags=re.S)
         except OSError:
             continue
-        hit = sorted(n for n in names if re.search(r"(?<![\w/.~-])/%s(?![\w:/-])" % re.escape(n), body))
+        # "/name", "skill name", and a plugin's skill also as plain "plugin:name": no other word looks like that.
+        hit = sorted(n for n in names if named(n).search(body))
         label = "scheduled task " + os.path.basename(os.path.dirname(t))
         if hit:
-            check(results, "automations", label, "WARN", "calls /%s, which runs only when a person types it "
-                  "(disable-model-invocation): the task gets the words, not the skill" % ", /".join(hit))
+            check(results, "automations", label, "WARN", "names /%s, which runs only when a person types it "
+                  "(disable-model-invocation): the task gets the words, not the skill. The folder of a deleted task "
+                  "stays behind and can go" % ", /".join(hit))
         else:
             check(results, "automations", label, "OK", "calls no skill that only a person can start")
 
 
 def automations(results):
-    scheduled_tasks(results)
     # A job whose real state is in a watcher's status file is judged there, not by the age of its log.
     watched = {w.get("launchd_label") for w in CFG.config().get("watchers", [])}
     rc, listing, _ = run(["launchctl", "list"])
@@ -336,7 +348,8 @@ def main():
     ap.add_argument("--run-dir")
     a = ap.parse_args()
     results = []
-    for f in (git_copies, installed_copies, scripts, hooks, stale_paths, automations, evidence_folders, runtime):
+    for f in (git_copies, installed_copies, scripts, hooks, stale_paths, scheduled_tasks, automations,
+              evidence_folders, runtime):
         try:
             f(results)
         except Exception as e:  # a broken check must not hide the others

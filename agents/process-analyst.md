@@ -22,8 +22,8 @@ not decide; you return recommendations with evidence.
 - **Charter** path — §2 values, §3 D4 (process flow), D5 (output quality), D13 (experiment and verification), §8
   decision rights.
 - **Run folder**: `forge.json` if a forge is configured (per merge/pull request: hours to merge, review threads opened by
-  others, pipelines or check runs and failed ones, `failed_jobs`, commits and AI commits), `git.json` (AI share, "fixed after merge"
-  rate for AI and other commits, reverts), `summary.json` (skill runs, signals, costs), `episodes/*.json`.
+  others, pipelines or check runs and failed ones, `failed_jobs`, commits and AI commits), `git.json` (AI share, "fixed
+  after merge" rate for AI and other commits, reverts), `summary.json` (skill runs, signals, costs), `episodes/*.json`.
 - Applied recommendations and their baselines from the ledger, if any.
 
 ## Read with care
@@ -32,7 +32,8 @@ not decide; you return recommendations with evidence.
   looks like a fix. Do not judge on it alone; read it with review threads and failed pipelines.
 - `review_threads` are resolvable comments opened by others; most show a review round, not a defect.
 - `failed_same_commit_passed` counts failures where the same commit passed in another run: the machine or a flaky test, not
-  the change. Leave them out when you judge quality; many of them are a finding of their own.
+  the change. Leave them out when you judge quality; many of them are a finding of their own. On GitLab a job retried
+  inside its pipeline is not visible here, so the real number can be higher.
 - With a small sample (say 11 merge requests) say so plainly; write observations, not trends.
 - Without `forge.json` (no forge configured) work from `git.json` and episodes and say what could not be measured.
 

@@ -155,20 +155,17 @@ def hook_entries(hooks, source):
 
 
 def plugin_entries(settings):
-    installed = load_json(os.path.join(CLAUDE, "plugins", "installed_plugins.json")).get("plugins", {})
     enabled = settings.get("enabledPlugins", {}) or {}
     out = []
-    for key, installs in installed.items():
-        if not installs:
-            continue
-        path = installs[0].get("installPath", "")
+    for key, install in CFG.installed_plugins():
+        path = install.get("installPath") or "-"
         name = key.split("@")[0]
         skills = [skill_entry(p, name + ":") for p in glob.glob(os.path.join(path, "skills", "*", "SKILL.md"))]
         agents = [agent_entry(p, name + ":") for p in CFG.plugin_agent_files(path).values()]
         hooks = load_json(os.path.join(path, "hooks", "hooks.json")).get("hooks", {})
         out.append({
-            "plugin": key, "enabled": bool(enabled.get(key)), "version": installs[0].get("version"),
-            "updated": (installs[0].get("lastUpdated") or "")[:10],
+            "plugin": key, "enabled": bool(enabled.get(key)), "version": install.get("version"),
+            "updated": (install.get("lastUpdated") or "")[:10],
             "skills": len(skills),
             "skill_description_chars": sum(s["description_chars"] for s in skills if s["model_invocable"]),
             "agents": len(agents), "agent_description_chars": sum(a["description_chars"] for a in agents),
@@ -353,11 +350,13 @@ def mcp_entries():
     return out
 
 
-def loads_everywhere(entry):
-    """Whether a maintained component's description enters every session from where it lies. A plugin's source folder and
-    extra_*_dirs do not: such a plugin loads through its installed copy (counted with the plugins), a project's
-    components only in that project."""
-    return entry["path"].startswith((SKILL_DIRS + os.sep, os.path.join(CLAUDE, "agents") + os.sep))
+def loaded_from_home():
+    """(skills, agents) that enter every session from ~/.claude, whatever the config says is maintained. A plugin's source
+    folder and extra_*_dirs are not among them: such a plugin loads through its installed copy (counted with the plugins),
+    a project's components only in that project."""
+    found = {"maintained": {"auto_discover": True}}
+    return ([skill_entry(p) for p in CFG.personal_skills(found).values()],
+            [agent_entry(p) for p in CFG.personal_agents(found).values()])
 
 
 def main():
@@ -399,12 +398,12 @@ def main():
     claude_md = read(os.path.join(CLAUDE, "CLAUDE.md"))
     perms = settings.get("permissions", {}) or {}
 
+    home_skills, home_agents = loaded_from_home()
     always = {
         "global_claude_md": len(claude_md),
-        "personal_skill_descriptions": sum(s["description_chars"] for s in personal_skills
-                                           if s["model_invocable"] and loads_everywhere(s)),
+        "personal_skill_descriptions": sum(s["description_chars"] for s in home_skills if s["model_invocable"]),
         "plugin_skill_descriptions": sum(p["skill_description_chars"] for p in plugins if p["enabled"]),
-        "agent_descriptions": sum(x["description_chars"] for x in user_agents + plugin_agents if loads_everywhere(x))
+        "agent_descriptions": sum(x["description_chars"] for x in home_agents)
                               + sum(p["agent_description_chars"] for p in plugins if p["enabled"]),
     }
     # Deferred (mostly MCP) tool names are listed in every session; counted when budgets say so (estimate).

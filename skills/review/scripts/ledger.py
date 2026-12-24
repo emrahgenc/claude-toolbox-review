@@ -12,7 +12,8 @@ File: ~/.claude/toolbox-review/ledger.json (outside the skills git repo).
                                                    complexity, plain_title, plain_effect, plain_cost, plain_group,
                                                    recommended, needs_choice}]
   ledger.py set ID STATUS [--reason T] [--commit SHA]
-  ledger.py edit ID key=value [key=value ...]      set any field (JSON values allowed: true, ["a","b"])
+  ledger.py edit ID key=value [key=value ...]      set any field (JSON values allowed: true, ["a","b"]);
+                                                   applied_at=now when a change starts to run later than it was applied
   ledger.py annotate --file plain.json             {ID: {field: value}} for many recs at once
   ledger.py show [--component C] [--status S] [--json]
   ledger.py menu                                   open recs in decision-menu order, plain fields only
@@ -99,7 +100,8 @@ def metrics(summary, component):
                 "first_turn_total_cost_median": s.get("first_turn_total_cost_median"),
                 "first_turn_calls_median": s.get("first_turn_calls_median"),
                 # how corrections were counted (None = before the follow-up window): only like counts compare
-                "followup_window": summary.get("followup_window")}
+                "followup_window": summary.get("followup_window"),
+                "corrections_rule": (summary.get("rules") or {}).get("corrections_per_episode")}
     a = summary.get("usage", {}).get("agents", {}).get(component)
     if a is not None:
         return {"episodes": a.get("runs", 0), "failed": a.get("failed", 0),
@@ -166,7 +168,7 @@ def cmd_edit(a):
         k, v = pair.split("=", 1)
         if k in ("id", "status", "history", "baseline"):
             sys.exit("%s is managed by add/set" % k)
-        r[k] = parse_value(v)
+        r[k] = moment(v) if k == "applied_at" else parse_value(v)
     save(db)
     print("%s edited: %s" % (r["id"], ", ".join(p.split("=", 1)[0] for p in a.pairs)))
 
@@ -238,7 +240,17 @@ def metrics_module():
 
 
 def parse_iso(s):
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    d = dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    return d.astimezone() if d and d.tzinfo is None else d   # without a zone: this machine's time
+
+
+def moment(v):
+    """A time as this file writes it; `now` or anything ISO-like is accepted."""
+    try:
+        d = dt.datetime.now(dt.timezone.utc) if v == "now" else parse_iso(str(v))
+        return d.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+    except (ValueError, AttributeError):
+        sys.exit("applied_at: `now` or a time like 2026-01-31T14:00, got %s" % v)
 
 
 def cmd_target(a):
@@ -250,7 +262,7 @@ def cmd_target(a):
     before = parse_iso(a.before or r.get("applied_at"))
     base, n = m.compute(run_dir, a.name, before=before)
     r["target_metric"] = {"name": a.name, "baseline": base, "baseline_n": n, "baseline_run": a.baseline_run,
-                          "goal": parse_value(a.goal), "direction": a.direction, "rule": m.rule(a.name)}
+                          "goal": parse_value(a.goal), "direction": a.direction, "rule": m.counted_with(run_dir, a.name)}
     if a.name.startswith("skill:"):   # everything else is one reading per run and needs no minimum
         r["target_metric"]["min_n"] = a.min_n
     save(db)
@@ -262,19 +274,16 @@ def target_verdict(r, run_dir, m):
     after = parse_iso(r.get("applied_at"))
     cur, n = m.compute(run_dir, tm["name"], after=after if tm["name"].startswith("skill:") else None)
     base, goal = tm.get("baseline"), tm.get("goal")
-    note, comparable = "", True
-    if m.rule(tm["name"]) and tm.get("rule") != m.rule(tm["name"]):
-        # The measure is counted differently now: count the baseline again the same way, so the new rule is not
-        # mistaken for an improvement. Without the baseline run (retention), say so instead.
+    note, comparable = "", tm.get("rule") == m.counted_with(run_dir, tm["name"])
+    if not comparable:
+        # Counted differently now: count the baseline again the same way, so the new rule is not mistaken for an
+        # improvement. Where that is impossible there is no verdict.
         base_dir = os.path.join(DATA, "runs", tm.get("baseline_run") or "-")
-        if not m.recountable(tm["name"]):
-            comparable = False
-            note = " (baseline counted with an older rule: only the goal says something)"
-        elif os.path.isdir(base_dir):
+        if m.recountable(tm["name"]) and os.path.isdir(base_dir):
             base, _ = m.compute(base_dir, tm["name"], before=after)
-            note = " (baseline recounted with the current rule)"
+            comparable, note = True, " (baseline recounted with the current rule)"
         else:
-            note = " (baseline counted with an older rule; compare with care)"
+            note = " (counted differently than the baseline: no verdict; set the target again with a goal for the new count)"
     if cur is None and tm["name"].startswith("skill:"):
         return "target %s: not enough runs since the change yet (n=0, needs %s)" % (tm["name"], tm.get("min_n", 3))
     if cur is None:
@@ -284,7 +293,7 @@ def target_verdict(r, run_dir, m):
     down = tm.get("direction", "down") == "down"
     reached = cur <= goal if down else cur >= goal
     worse = comparable and base is not None and ((cur > base * 1.2) if down else (cur < base * 0.8)) and cur != base
-    word = "REACHED" if reached else ("REGRESSED" if worse else "not yet")
+    word = ("REACHED" if comparable else "goal met") if reached else ("REGRESSED" if worse else "not yet")
     return "target %s: %s -> %s (goal %s, n=%s) %s%s" % (tm["name"], base, cur, goal, n, word, note)
 
 
@@ -317,7 +326,8 @@ def cmd_check(a):
                     if d > 0.2:
                         notes.append("COST UP")
             b, c = base.get("corrections_per_episode"), cur.get("corrections_per_episode")
-            if b is not None and c is not None and base.get("followup_window") != cur.get("followup_window"):
+            if b is not None and c is not None and any(base.get(k) != cur.get(k)
+                                                       for k in ("followup_window", "corrections_rule")):
                 notes.append("corrections/ep not comparable (counting rule changed since the baseline)")
             elif b is not None and c is not None:
                 notes.append("corrections/ep %.2f -> %.2f" % (b, c))

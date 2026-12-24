@@ -78,9 +78,9 @@ Every recommendation gets an id and walks through `proposed → approved → app
 applied, the review picks **the measure that proves its promise** (for example
 `skill:<name>:writes_without_approval` → 0, or `always_loaded_tokens` → below 4000) with a baseline from before the
 change. Later rounds compare episodes after the change against that baseline and say REACHED, REGRESSED, not yet, or
-"not enough runs yet". When a measure is counted differently than at the time of the baseline, the baseline is counted
-again from its run; where that is impossible, only the goal is judged, so a new way of counting is never reported as
-progress or as a regression.
+"not enough runs yet". Each run remembers how its measures were counted. When that changed since the baseline, the baseline
+is counted again from its run; where that is impossible there is no verdict, and the scorecard shows no trend, so a new way
+of counting is never reported as progress or as a regression.
 
 ## Exams
 

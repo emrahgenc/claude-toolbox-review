@@ -154,21 +154,24 @@ def github(host, since, ai_rx):
         comments, _ = api("repos/%s/pulls/%s/comments?per_page=100" % (repo, n))
         commits, _ = api("repos/%s/pulls/%s/commits?per_page=100" % (repo, n))
         head = (pr.get("head") or {}).get("sha")
-        checks, _ = api("repos/%s/commits/%s/check-runs?per_page=100" % (repo, head)) if head else (None, None)
-        runs = (checks or {}).get("check_runs") or []
+        # filter=all: the default hides a failure as soon as the check was run again
+        checks, _ = api("repos/%s/commits/%s/check-runs?filter=all&per_page=100" % (repo, head)) if head else (None, None)
+        runs = sorted((checks or {}).get("check_runs") or [], key=lambda r: r.get("id") or 0)
         threads = len([c for c in comments or [] if not c.get("in_reply_to_id")
                        and (c.get("user") or {}).get("login") != me.get("login")])
         # "cancelled" is no verdict on the code: a newer push, or no machine was free.
-        bad = [r.get("name") or "?" for r in runs if r.get("conclusion") in ("failure", "timed_out")]
-        good = {r.get("name") for r in runs if r.get("conclusion") == "success"}
-        failed = len(bad)
+        failing = ("failure", "timed_out")
+        check = lambda r: ((r.get("check_suite") or {}).get("id"), r.get("name") or "?")   # two workflows may share a name
+        bad = [check(r) for r in runs if r.get("conclusion") in failing]
+        good = {check(r) for r in runs if r.get("conclusion") == "success"}
+        last = {check(r): r.get("conclusion") for r in runs}
         rows.append({
             "ref": "%s#%s" % (repo, n), "title": (it.get("title") or "")[:80],
             "state": "merged" if pr.get("merged_at") else it.get("state"), "created_at": it.get("created_at"),
             "merged_at": pr.get("merged_at"), "hours_to_merge": hours(it.get("created_at"), pr.get("merged_at")),
-            "review_threads": threads, "pipelines": len(runs), "failed_pipelines": failed,
-            "failed_jobs": sorted(set(bad)), "failed_same_commit_passed": len([n for n in bad if n in good]),
-            "last_pipeline": ("failed" if failed else "success") if runs else None,
+            "review_threads": threads, "pipelines": len(runs), "failed_pipelines": len(bad),
+            "failed_jobs": sorted({name for _, name in bad}), "failed_same_commit_passed": len([c for c in bad if c in good]),
+            "last_pipeline": ("failed" if set(last.values()) & set(failing) else "success") if runs else None,
             "commits": len(commits or []),
             "ai_commits": ai_count([(c.get("commit") or {}).get("message") for c in commits or []], ai_rx),
             "squash_commit_sha": pr.get("merge_commit_sha") if pr.get("merged_at") else None, "merge_commit_sha": None,
