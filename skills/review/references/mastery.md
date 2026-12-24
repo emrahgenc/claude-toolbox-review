@@ -37,8 +37,8 @@ its episodes and draft:
 ```
 
 - `good`: 2-6 criteria from what the component promises and what the user corrected; checkable, not "high quality".
-- `domain_terms` are the only words of the profile that reach a search engine. No product, company, repository or
-  component names; the script refuses what it recognises, you watch for the rest.
+- `domain_terms`: one to six; they are the only words of the profile that reach a search engine. No product, company,
+  repository or component names; the script refuses what it recognises, you watch for the rest.
 - `knowledge`: only what the component's text already names. Unknown version: leave the field out. `source` is the public
   page of whoever owns it; for a standard in the standards registry the script fills it in. An entry without a source is
   not looked up; `brief` names those, and you tell the user.

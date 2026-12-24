@@ -3,11 +3,13 @@
 
 Reads the run folder (summary.json, inventory.json, health.json, security.json, knowledge.json, forge.json, git.json),
 the ledger and the budgets (plugin defaults overlaid with ~/.claude/toolbox-review/budgets.json). Writes scorecard.json
-into the run folder and prints a Markdown table. Labels are English; the review translates them into the user's
+into the run folder and prints a Markdown table, then what `ledger.py check` says about the applied changes, so that no
+round forgets to measure them. Labels are English; the review translates them into the user's
 language when it writes the report. The trend compares with the most recent earlier run that has a scorecard.
 
 Usage: scorecard.py RUN_DIR
 """
+import argparse
 import datetime as dt
 import glob
 import json
@@ -18,6 +20,10 @@ import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("tr_config", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py"))
 CFG = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(CFG)
+
+_spec = _ilu.spec_from_file_location("tr_ledger", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py"))
+LEDGER = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(LEDGER)
 
 DATA = CFG.data_dir()
 BUILTIN_AGENTS = ("general-purpose", "Explore", "Plan", "fork", "claude")
@@ -189,6 +195,9 @@ def main():
         t = (" %s (was %s)" % (r["trend"], r["previous"])) if r.get("trend") else ""
         print("| %s | %s%s | %s | %s | %s |" % (r["label"], r["value"], t, r["limit"],
                                                {"OK": "ok", "OVER": "over", "INFO": "-"}[r["status"]], r["note"]))
+    if applied and os.path.realpath(os.path.dirname(run_dir)) == os.path.realpath(os.path.join(DATA, "runs")):
+        print("\nApplied changes against their own target:")
+        LEDGER.cmd_check(argparse.Namespace(run=os.path.basename(run_dir)))
 
 
 if __name__ == "__main__":

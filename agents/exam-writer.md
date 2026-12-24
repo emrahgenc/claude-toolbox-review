@@ -51,6 +51,8 @@ or no from the answer alone.
 
 ## Output — only this JSON list
 
+A script reads it: valid JSON in one piece, quotes and line breaks inside the diffs escaped, no comma after a last element.
+
 ```json
 [{"skill": "<component name as given>", "mode": "bench", "title": "<short, does not give the answer away>",
   "source": "profile | episode | field", "must": false,

@@ -341,12 +341,14 @@ def cmd_exams(a):
     log = answer_of(line, logs_since(day_ago.isoformat(timespec="seconds")))
     if not log:
         sys.exit("no finished exam-writer for %s in the last day" % a.component)
-    reply = json_in(log["final"])
-    if isinstance(reply, dict) and reply.get("not_examinable"):
+    exams = list_of("title", "input")
+    reply, why = json_in(log["final"], lambda v: exams(v) or isinstance(v, dict) and bool(v.get("not_examinable")))
+    if why:
+        sys.exit("no list of exams in the reply of the exam-writer (%s)\nask the same agent for the whole list again, as "
+                 "valid JSON" % why)
+    if isinstance(reply, dict):
         print("not examinable: %s" % reply["not_examinable"])
         return
-    if not isinstance(reply, list) or not all(isinstance(x, dict) for x in reply):
-        sys.exit("the reply of the exam-writer is not a list of exams")
     for x in reply:
         x.pop("id", None)
         x.update(skill=a.component, mode="bench")
@@ -475,14 +477,30 @@ def exact(check, answer):
         return False
 
 
-def json_in(text):
-    """The first JSON value in a reply that may wrap it in words or a code fence."""
+def json_in(text, fits):
+    """(value, None) for the first JSON value in a reply that is what the caller needs, else (None, reason). Words or a
+    code fence around it and commas before a closing bracket do no harm. When the value itself is broken, a list from
+    inside it does not fit and so never stands in for it."""
+    why = "no JSON in it"
     for m in re.finditer(r"[\[{]", text or ""):
-        try:
-            return json.JSONDecoder().raw_decode(text[m.start():])[0]
-        except ValueError:
-            continue
-    return None
+        rest, error = text[m.start():], None
+        for t in (rest, re.sub(r'("(?:[^"\\]|\\.)*")|,(?=\s*[\]}])', lambda c: c.group(1) or "", rest, flags=re.S)):
+            try:
+                value = json.JSONDecoder().raw_decode(t)[0]
+            except ValueError as e:
+                error = "%s near: %s" % (e.msg, " ".join(t[max(0, e.pos - 60):e.pos + 20].split()))
+                continue
+            if fits(value):
+                return value, None
+            error = None
+            break
+        if error and why == "no JSON in it":
+            why = error
+    return None, why
+
+
+def list_of(*keys):
+    return lambda v: isinstance(v, list) and bool(v) and all(isinstance(x, dict) and all(k in x for k in keys) for x in v)
 
 
 SHEET = """# Sheet {id}
@@ -578,8 +596,7 @@ def cmd_pairs(a):
 
 def marks_of(judge, log):
     """{exam: {side: [bool per criterion]}} from a judge's reply, or None if it cannot be used."""
-    reply = json_in(log["final"])
-    by_id = {r.get("sheet"): r for r in reply if isinstance(r, dict)} if isinstance(reply, list) else {}
+    by_id = {r["sheet"]: r for r in json_in(log["final"], list_of("sheet"))[0] or []}
     out = {}
     for s in judge["sheets"]:
         rows = (by_id.get(s["id"]) or {}).get("criteria") or []

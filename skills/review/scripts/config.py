@@ -4,6 +4,10 @@ Defaults ship with the plugin (../defaults/config.json, ../defaults/budgets.json
 data folder (~/.claude/toolbox-review/config.json, budgets.json, CHARTER.md) and override the defaults key by key, so
 the plugin can be updated without touching anyone's settings.
 
+  config.py          where the data folder is, which of the user's files exist there, and every setting that differs from
+                     the defaults; the first thing a round runs, because a session cannot rely on reading a variable
+  config.py init     create the data folder (mode 700) and copy the charter template into it, if they are missing
+
 Scripts run with `python3 -I`, which does not put their own folder on sys.path; they load this module by path:
 
     import importlib.util as _ilu
@@ -14,6 +18,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 
 HOME = os.path.expanduser("~")
@@ -22,11 +27,19 @@ PLUGIN_SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  
 DEFAULTS = os.path.join(PLUGIN_SKILL_DIR, "defaults")
 
 
+_told = set()
+
+
 def _load(path):
     try:
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
-    except (OSError, ValueError):
+    except OSError:
+        return {}
+    except ValueError as e:   # a missing comma must not silently switch every setting back to its default
+        if path not in _told:
+            _told.add(path)
+            print("IGNORED: %s is not valid JSON (%s); the defaults apply" % (path, e), file=sys.stderr)
         return {}
 
 
@@ -144,3 +157,33 @@ def run_folder(run):
 def safe_name(skill):
     """A skill name usable as a file name (plugin:skill -> plugin__skill)."""
     return skill.replace(":", "__").replace("/", "_")
+
+
+def missing_folders(cfg):
+    """Folders the user named that are not there; the sensors skip them, so somebody has to say it."""
+    m = cfg.get("maintained", {})
+    named = [("maintained.plugin_dirs", m.get("plugin_dirs")), ("maintained.extra_skill_dirs", m.get("extra_skill_dirs")),
+             ("team_repos", cfg.get("team_repos"))]
+    return [(key, p) for key, paths in named for p in paths or [] if not os.path.isdir(expand(p))]
+
+
+def main():
+    data = data_dir()
+    if sys.argv[1:] == ["init"]:
+        os.makedirs(data, mode=0o700, exist_ok=True)
+        if not os.path.exists(os.path.join(data, "CHARTER.md")):
+            shutil.copy(os.path.join(PLUGIN_SKILL_DIR, "templates", "CHARTER.md"), os.path.join(data, "CHARTER.md"))
+    elif sys.argv[1:]:
+        sys.exit("usage: config.py [init]")
+    print("data folder: %s%s" % (data, "" if os.path.isdir(data) else " (does not exist yet: run setup)"))
+    for name in ("CHARTER.md", "config.json", "budgets.json", "standards.json", "ledger.json"):
+        print("  %-15s %s" % (name, "yes" if os.path.exists(os.path.join(data, name)) else "no"))
+    print("language: %s" % config().get("language", "auto"))
+    own = {k: v for k, v in _load(os.path.join(data, "config.json")).items() if not k.startswith("_")}
+    print("own settings: %s" % (json.dumps(own, ensure_ascii=False) if own else "none, the defaults apply"))
+    for key, p in missing_folders(config()):
+        print("NOT FOUND: %s (%s) is skipped until the path is right" % (p, key))
+
+
+if __name__ == "__main__":
+    main()

@@ -247,7 +247,9 @@ def cmd_target(a):
     before = parse_iso(a.before or r.get("applied_at"))
     base, n = m.compute(run_dir, a.name, before=before)
     r["target_metric"] = {"name": a.name, "baseline": base, "baseline_n": n, "baseline_run": a.baseline_run,
-                          "goal": parse_value(a.goal), "direction": a.direction, "min_n": a.min_n}
+                          "goal": parse_value(a.goal), "direction": a.direction}
+    if a.name.startswith("skill:"):   # everything else is one reading per run and needs no minimum
+        r["target_metric"]["min_n"] = a.min_n
     save(db)
     print("%s target %s: baseline %s (n=%s) -> goal %s (%s)" % (r["id"], a.name, base, n, a.goal, a.direction))
 

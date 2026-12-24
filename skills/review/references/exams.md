@@ -12,7 +12,8 @@ it, because exams written afterwards fit the change.
    any), definition file paths, the component's episodes file, the number of exams (`exams.max_cases` in the config,
    default 6), the language the component answers in. Nothing about findings, recommendations or plans.
 2. `bench.py exams <component> --run-dir <run folder>` takes the list from the agent's log, saves it to
-   `<run folder>/exams-<component>.json` and prints one line per exam. Do not retype it.
+   `<run folder>/exams-<component>.json` and prints one line per exam. Do not retype it. If it finds no valid list, pass
+   what it says to the same agent (or start a fresh one with the same brief) and run it again.
 3. `not_examinable`: say so in one line. Changes to this component are then judged by eye (section C).
 4. Show the user, in plain words, one line per exam: the situation and what a good answer must contain. Ask one question:
    do these show whether it does its job well? They know the job: change the file as they say, then
@@ -39,6 +40,8 @@ One bench per component, with all approved content changes for it in one draft.
 4. `bench.py tasks <bench>` prints one line per agent. Start `toolbox-review:exam-taker` for each with exactly the text
    after the bar and the model named before it (`inherit`: leave the model out), at most 8 in one message. Do not add
    anything: the script finds each answer in the agent's log by the task id. **Do not relay, summarise or judge answers.**
+   While they run, do not report every single one. Not sure whether all are done, for example after a pause? Go on with
+   `pairs`: it names the runs that are missing.
 5. `bench.py pairs <bench>` runs the exact checks and prints two judges. Start both `toolbox-review:exam-judge` in one
    message, again with exactly that text.
 6. `bench.py verdict <bench>` (after `start --bare` the answers are others, see mastery.md, Slimming):

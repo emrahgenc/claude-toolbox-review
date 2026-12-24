@@ -168,9 +168,12 @@ this plugin. The mark holds the edition and a fingerprint, which lets a script t
 | edited | Someone changed the copy by hand. It is never overwritten unseen |
 | no-pack | The component came from someone else. It is left alone |
 
-A new edition is written once, and the script names every copy that is now behind. You approve the topic; the components
-follow one at a time, through the exam bench where they have exams. A component that gets worse with the new text keeps
+A new edition is written once, and the script names every copy that is now behind. You approve the new text once; the
+components follow one at a time, through the exam bench where they have exams. A component that gets worse with the new text keeps
 its old copy until you have looked at it.
+
+The text of a pack needs a yes of its own: the script shows the text (or what changed) and the components that would carry
+it, and stores only exactly what was shown.
 
 A pack holds general knowledge only. A text that carries a name from your machine is refused, and what is special to one
 component stays in that component.

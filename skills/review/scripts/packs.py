@@ -8,7 +8,11 @@ pack, or was changed by hand, is found.
 
   packs.py list [TOPIC]                 packs, and the state of every copy: current | outdated | edited | no-pack
   packs.py candidates [--run-dir DIR]   standards that two or more components cite and no pack covers
-  packs.py save --file pack.md          check and store a pack (a new one or a new edition); lists the copies now behind
+  packs.py save --file pack.md          check a pack (a new one or a new edition) and show what the user has to approve: its
+                                        text or what changed, and who would carry it. Stores nothing, prints a code
+  packs.py save --file pack.md --approved CODE
+                                        store it after the user's yes; another text than the one shown is refused. Lists the
+                                        copies now behind
   packs.py place TOPIC --bench BENCH [--file REL] [--discard-edits]
                                         put the current pack into the draft of a bench. Every copy the component already
                                         has is replaced; --file says where a first copy goes
@@ -21,6 +25,7 @@ around them stays. A copy that was edited by hand is never overwritten without -
 """
 import argparse
 import datetime as dt
+import difflib
 import glob
 import hashlib
 import importlib.util as _ilu
@@ -285,6 +290,22 @@ def cmd_save(a):
     path = os.path.join(FOLDER, p["topic"] + ".md")
     before = read(path)
     old = parse(before)
+    code = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+    if a.approved != code:
+        if before is None:
+            print(text.strip())
+        else:
+            print("\n".join(difflib.unified_diff(before.splitlines(), text.splitlines(), "stored", "new", lineterm="", n=1))
+                  or "(no change)")
+        users = {c["component"] for c in copies() if c["topic"] == p["topic"]}
+        users |= {n for n, info in (latest_knowledge(None).get("components") or {}).items()
+                  if p.get("standard") and p["standard"] in info.get("standards", {})}
+        print("\nwould go into: %s" % (", ".join(sorted(users)) or "the components you choose"))
+        print("source: %s" % p["source"])
+        if a.approved:
+            sys.exit("not stored: this is not the text that was approved. Show it to the user again")
+        print("NOT STORED YET. Show the user this text and these names; after their yes: --approved %s" % code)
+        return
     if before is not None and (not old or mark_of(old) != mark_of(p)):
         write(os.path.join(FOLDER, "previous", "%s-%s.md" % (
             p["topic"], mark_of(old) if old else hashlib.sha256(before.encode("utf-8")).hexdigest()[:12])), before)
@@ -387,7 +408,9 @@ def main():
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("list").add_argument("topic", nargs="?")
     sub.add_parser("candidates").add_argument("--run-dir")
-    sub.add_parser("save").add_argument("--file", required=True)
+    s = sub.add_parser("save")
+    s.add_argument("--file", required=True)
+    s.add_argument("--approved", metavar="CODE")
     s = sub.add_parser("place")
     s.add_argument("topic")
     for o in ("--bench", "--component", "--run-dir", "--file"):

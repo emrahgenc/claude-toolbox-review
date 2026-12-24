@@ -422,7 +422,7 @@ def main():
         max([m["index_chars"] for m in inv["memory"]] or [0]), sum(m["dangling_links"] for m in inv["memory"]),
         sum(m["not_in_index"] for m in inv["memory"])))
     print("mcp: " + ", ".join("%s(%s)" % (m["name"], m["scope"]) for m in inv["mcp_servers"]))
-    print("always loaded each session ~%d tokens: %s" % (always["approx_tokens"], ", ".join(
+    print("always loaded each session ~%d tokens; in characters: %s" % (always["approx_tokens"], ", ".join(
         "%s %d" % (k, v) for k, v in always.items() if k not in ("total_chars", "approx_tokens"))))
     if a.run_dir:
         os.makedirs(a.run_dir, mode=0o700, exist_ok=True)

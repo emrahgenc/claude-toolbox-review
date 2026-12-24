@@ -3,6 +3,19 @@
 All settings live in `~/.claude/toolbox-review/` (or the folder in `$TOOLBOX_REVIEW_DATA`). Each file overrides the
 plugin defaults **key by key**, so plugin updates never overwrite your choices. Keys starting with `_` are comments.
 
+`python3 -I <plugin>/skills/review/scripts/config.py` prints where the data folder is, which of your files exist, your own
+settings, and named folders that cannot be found. A file that is not valid JSON is ignored with a message.
+
+### Moving the data folder
+
+Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks before each write there,
+and allow rules do not change that. With the usual data folder you are asked when a round writes its report, and a round
+that runs while nobody is there may not be able to write it at all. Two ways out:
+
+- run unattended rounds in a permission mode that decides by itself (auto), or
+- keep the data elsewhere: set `"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"}` in `~/.claude/settings.json` and
+  move the old folder's content there. Choose a place outside any repository; the folder holds quotes of your work.
+
 ## config.json
 
 | Key | Default | What it does |

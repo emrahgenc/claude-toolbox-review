@@ -9,11 +9,12 @@ instead of a link, so they keep working when they are shared or used without thi
 `knowledge.json` → `shared.candidates` (or `packs.py candidates`) lists standards that two or more components cite. Read
 the passages before you recommend anything: a pack is worth it when they need the **same facts** (codes, thresholds,
 definitions). Naming the same standard in passing is no reason, and neither is a similar rule of behaviour: that belongs
-in CLAUDE.md or `.claude/rules/`.
+in CLAUDE.md or `.claude/rules/`. Two components with one short line each are cheaper to correct twice: say so in the
+report and wait for a third, unless the user wants the pack.
 
 One recommendation per topic (`component` "knowledge:<topic>", `kind` knowledge, `plain_group` knowledge): "Keep <topic>
-in one place for <N> components". Once approved, write the pack to the run folder and store it with
-`packs.py save --file …`:
+in one place for <N> components". Once approved, write the pack to the run folder and check it with
+`packs.py save --file …` (nothing is stored yet, see B):
 
 ```
 ---
@@ -35,9 +36,11 @@ that component.
 
 ## B · Bringing it into the components
 
-Show the user **the full text of the pack** before `save`, for a new edition what changed, and name every component that
-would carry it: this text goes into all of them. One approval covers the topic. After `save` the script lists the copies
-that are behind. Then **one component at a time**:
+**The text needs its own yes.** `packs.py save --file …` prints the text (for a new edition: what changed), the source and
+the components that would carry it, and stores nothing. Show the user exactly that and ask, also when they already said
+"make a pack" or "do it now": they approved the idea, not words from the web that go into several components. After the yes
+`packs.py save --file … --approved <code>`; it lists the copies that are behind. One yes covers the topic. In a
+`--scheduled` round never store a pack. Then **one component at a time**:
 
 - **With exams:** first correct those that expect the old edition (exams.md, section A), or the right change loses. Then
   `bench.py start <component> --run-dir <run folder> --rule not-worse`, `packs.py place <topic> --bench <bench>`, finish the

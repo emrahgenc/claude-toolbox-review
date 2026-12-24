@@ -14,16 +14,18 @@ later rounds.** Nothing changes without your approval.
 **Arguments given:** «$ARGUMENTS» (empty between «» means none.)
 
 **Paths.** Run every script exactly as `python3 -I ${CLAUDE_SKILL_DIR}/scripts/<script>.py` — below shortened to
-`$S/<script>.py`, but always write the full path: that exact form is pre-approved, so unattended rounds do not stop at a
-permission prompt. Plugin files: `${CLAUDE_SKILL_DIR}/templates/`, `${CLAUDE_SKILL_DIR}/defaults/`,
-`${CLAUDE_PLUGIN_ROOT}/agents/`. The data folder is `~/.claude/toolbox-review/` (or `$TOOLBOX_REVIEW_DATA`): your
-`config.json`, `budgets.json`, `CHARTER.md`, `ledger.json`, `exams.json`, `mastery/`, `knowledge/`, `runs/<run>/`,
-`backups/`. It holds quotes
-of real work: it stays on this machine and outside any repository.
+`$S/<script>.py`, but always write the full path, one script per call. `$S` is shorthand for you, not a shell variable:
+that exact form is pre-approved, while a command with variables, loops or `cd` in it stops at a permission prompt.
+Plugin files: `${CLAUDE_SKILL_DIR}/templates/`, `${CLAUDE_SKILL_DIR}/defaults/`, `${CLAUDE_PLUGIN_ROOT}/agents/`.
 
-**Language.** Read `language` from the config (`config.py` merges `defaults/config.json` with the data folder's
-`config.json`). Write everything the user reads — chat, report, menus — in that language; `auto` means the language
-the user writes in. These instructions, file names and identifiers stay English.
+**Data folder. Before anything else, run `python3 -I $S/config.py`:** it prints where the data folder is, which files exist
+there, the language and the user's own settings. The usual place is `~/.claude/toolbox-review/`, but it can be moved, so
+use the printed path wherever these instructions say `~/.claude/toolbox-review/` or "data folder"; do not guess it. It
+holds `config.json`, `budgets.json`, `CHARTER.md`, `ledger.json`, `exams.json`, `mastery/`, `knowledge/`, `runs/<run>/`,
+`backups/`, with quotes of real work: it stays on this machine and outside any repository.
+
+**Language.** Write everything the user reads — chat, report, menus — in the `language` that `config.py` prints; `auto`
+means the language the user writes in. These instructions, file names and identifiers stay English.
 
 ## Step 0 — Read the charter
 
@@ -49,19 +51,23 @@ Never edit the charter; write charter changes into the report as "charter questi
 
 ## Setup
 
-1. Create the data folder (`mkdir -p` with mode 700) and copy `${CLAUDE_SKILL_DIR}/templates/CHARTER.md` to
-   `CHARTER.md` there if missing.
+1. `python3 -I $S/config.py init` creates the data folder and puts the charter template there if missing.
 2. One `AskUserQuestion` call, plain language (rules in step 5): report language (auto / a language); forge
    (none / GitLab / GitHub — explain that it measures how the user's own merge/pull requests fare in review, read
    only, through `glab` or `gh` with their login; ask the host for self-hosted GitLab or GitHub Enterprise); team
    repositories to read (read only, findings stay in the report) — ask for paths or "none"; how long to keep collected
    episodes (90 days recommended).
-3. Write `config.json` with only the answers that differ from `defaults/config.json`. Mention the other keys in one
-   line (`process_paths`, `prod_markers`, `watchers`, `evidence_folders`, `commit_prefix`, `maintained`).
-4. Run `python3 -I $S/inventory.py` and show in a few lines what will be maintained (skills, agents, plugins, hooks).
+3. Write `config.json` with only the answers that differ from `defaults/config.json`; keep paths as the user wrote them
+   (`~` stays `~`). Mention the other keys in one line (`process_paths`, `prod_markers`, `watchers`, `evidence_folders`,
+   `commit_prefix`, `maintained`: the folders of plugins and skills the user develops outside `~/.claude`).
+4. Run `python3 -I $S/config.py` again: a folder it reports as NOT FOUND is a wrong path, ask for the right one. Then run
+   `python3 -I $S/inventory.py` and show in a few lines what will be maintained (skills, agents, plugins, hooks).
 5. Offer a weekly unattended round. Create it only on a yes: in the desktop app with the scheduled-tasks tool (prompt:
    "Run /toolbox-review:review --scheduled"); elsewhere tell the user how (`/schedule` or their own scheduler). Say
-   that scheduled runs only write a report.
+   that scheduled runs only write a report. If the data folder lies under a `.claude` folder, say also: Claude Code asks
+   before every write there, whatever the allow rules, so a round with nobody to answer may end without its report; it
+   needs a permission mode that decides by itself (auto), or the data folder elsewhere (`TOOLBOX_REVIEW_DATA`, see
+   docs/configuration.md). The choice is the user's; do not change their settings for it.
 6. Ask the user to read and adjust `CHARTER.md` §2, §5 and §10; the first round will ask "charter questions" anyway.
 
 ## Step 1 — Sensors (no model involved)
@@ -74,8 +80,7 @@ python3 -I $S/security.py  --run-dir <run folder> [--deep]   # --deep monthly/qu
 python3 -I $S/knowledge.py --run-dir <run folder>   # standards cited in skill texts vs the standards registry
 python3 -I $S/forge_sensor.py --run-dir <run folder>   # monthly/quarterly, when forge.type is set
 python3 -I $S/git_sensor.py   --run-dir <run folder>   # every round; uses forge.json when present
-python3 -I $S/scorecard.py <run folder>               # Markdown scorecard
-python3 -I $S/ledger.py check <run>                   # applied changes against their own target
+python3 -I $S/scorecard.py <run folder>               # Markdown scorecard + applied changes against their own target
 python3 -I $S/ledger.py show --status proposed
 python3 -I $S/exams.py list
 python3 -I $S/retention.py                            # dry run: what is past the retention period
@@ -138,7 +143,8 @@ out and say that a new session has them.
    (name the standard with its edition and update what changed). A scout correction to the standards registry becomes a
    recommendation to update `standards.json` in the data folder (`plain_group` measure); an entry the scout confirmed
    only needs its `verified` date moved there. When `knowledge.json` has `checks` with `area` "shared" or
-   `shared.candidates`, read `${CLAUDE_SKILL_DIR}/references/packs.md`: one recommendation per topic, not one per component.
+   `shared.candidates`, read `${CLAUDE_SKILL_DIR}/references/packs.md`: one recommendation per topic, not one per component,
+   or one line in the report why a pack is not worth it yet.
 2. Order: real security and continuity risks first, then impact per effort. Prefer simplifications (charter §5
    complexity rule). Mark one-way doors.
 3. Write `<run folder>/recs.json` and register it: `ledger.py add --run <run> --file …/recs.json`. Each item has two
@@ -155,7 +161,8 @@ out and say that a new session has them.
    - Quarterly: **charter questions**.
    - **Scorecard:** the `scorecard.py` table translated + the state of D1-D15 this round (reviewed / not built / not
      due).
-   - Applied changes measured (`ledger.py check`): reached, regressed, partial, not enough data.
+   - Applied changes measured, as the scorecard printed them: reached, regressed, partial, not enough data. Take the
+     script's word (REACHED, …), not your own reading of the ledger.
    - Recommendation table and the detail of each; the retention dry run; what waits for the next round.
 5. Meta: after a scout run `ledger.py meta last_scout_at <iso>` and `last_scout_version <version>`; monthly
    `last_monthly <iso>`; quarterly both `last_monthly` and `last_quarterly <iso>`.

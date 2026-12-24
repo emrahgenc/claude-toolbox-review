@@ -97,6 +97,46 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(load_config_module().safe_name("kit:helper"), "kit__helper")
 
 
+class ConfigCommandTest(unittest.TestCase):
+    """config.py as a command: how a session learns where the data folder is, without reading a variable."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="toolbox-review-cfgcmd-")
+        self.env, self.paths = fakehome.build(self.tmp)
+        self.data = os.path.join(self.tmp, "elsewhere")
+        self.env["TOOLBOX_REVIEW_DATA"] = self.data
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_says_where_the_data_is_and_init_creates_it_once(self):
+        out = run("config.py", [], self.env).stdout
+        self.assertIn("data folder: %s (does not exist yet" % self.data, out)
+        self.assertFalse(os.path.exists(self.data))
+        out = run("config.py", ["init"], self.env).stdout
+        self.assertIn("CHARTER.md      yes", out)
+        self.assertEqual(0o700, os.stat(self.data).st_mode & 0o777)
+        with open(os.path.join(self.data, "CHARTER.md"), "w", encoding="utf-8") as fh:
+            fh.write("mine")
+        run("config.py", ["init"], self.env)
+        with open(os.path.join(self.data, "CHARTER.md"), encoding="utf-8") as fh:
+            self.assertEqual("mine", fh.read())
+
+    def test_wrong_folders_and_broken_settings_are_reported(self):
+        os.makedirs(self.data)
+        cfg = os.path.join(self.data, "config.json")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            json.dump({"language": "de", "maintained": {"plugin_dirs": ["~/no-such-kit"]}}, fh)
+        out = run("config.py", [], self.env).stdout
+        self.assertIn("language: de", out)
+        self.assertIn("NOT FOUND: ~/no-such-kit (maintained.plugin_dirs)", out)
+        with open(cfg, "w", encoding="utf-8") as fh:
+            fh.write('{"language": "de" "forge": {}}')
+        p = run("config.py", [], self.env)
+        self.assertIn("language: auto", p.stdout)
+        self.assertEqual(1, p.stderr.count("is not valid JSON"))
+
+
 class CollectTest(Base):
     def test_one_episode_with_correction_push_and_approval(self):
         s = self.json("summary.json")
@@ -652,7 +692,10 @@ class PacksTest(Base):
     def save(self, edition="3", body="Limit is 30.", text=None, check=True):
         f = os.path.join(self.tmp, "pack.md")
         fakehome.write(f, text or self.PACK % (edition, body))
-        return self.packs("save", "--file", f, check=check)
+        p = self.packs("save", "--file", f, check=check)
+        if p.returncode:
+            return p
+        return self.packs("save", "--file", f, "--approved", p.stdout.split("--approved ")[1].strip(), check=check)
 
     def place(self, component="demo-skill", *args, **kw):
         return self.packs("place", "demo-std", "--component", component, "--run-dir", self.run_dir, *args, **kw)
@@ -694,6 +737,27 @@ class PacksTest(Base):
         self.assertIn("Limit is 20.", text)
         self.assertNotIn("Limit is 30.", text)
         self.assertEqual(len(os.listdir(os.path.join(self.paths["data"], "knowledge", "previous"))), 1)
+
+    def test_nothing_is_stored_that_was_not_shown(self):
+        f, stored = os.path.join(self.tmp, "p.md"), os.path.join(self.paths["data"], "knowledge", "demo-std.md")
+        fakehome.write(f, self.PACK % ("3", "Limit is 30."))
+        out = self.packs("save", "--file", f).stdout
+        for part in ("Limit is 30.", "https://example.org/demo-std", "NOT STORED YET"):
+            self.assertIn(part, out)
+        self.assertFalse(os.path.exists(stored))
+        code = out.split("--approved ")[1].strip()
+        fakehome.write(f, self.PACK % ("3", "Limit is 300."))   # changed after the yes
+        p = self.packs("save", "--file", f, "--approved", code, check=False)
+        self.assertEqual(1, p.returncode)
+        self.assertIn("not the text that was approved", p.stderr)
+        self.assertFalse(os.path.exists(stored))
+        fakehome.write(f, self.PACK % ("3", "Limit is 30."))
+        self.packs("save", "--file", f, "--approved", code)
+        self.install()
+        fakehome.write(f, self.PACK % ("4", "Limit is 20."))
+        out = self.packs("save", "--file", f).stdout
+        for part in ("-Limit is 30.", "+Limit is 20.", "would go into: demo-skill"):
+            self.assertIn(part, out)
 
     def test_a_new_date_alone_makes_no_copy_old(self):
         self.save()
@@ -1081,6 +1145,19 @@ class BenchTest(Base):
         self.log("w", "exam set: demo-skill", json.dumps({"not_examinable": "It only sends mail."}))
         self.assertIn("only sends mail", take().stdout)
 
+    def test_a_broken_list_of_exams_is_not_replaced_by_a_part_of_it(self):
+        take = lambda **kw: self.bench("exams", "demo-skill", "--run-dir", self.run_dir, **kw)
+        good = json.dumps([self.exam(n, material=[{"name": "a.diff", "text": 'x = {"a": [1, 2,]}'}]) for n in (1, 2)])
+        self.log("w", "exam set: demo-skill", "Here [1] they are:\n" + good.replace("}, {", "},\n {").replace("]}]", "],\n}, ]"))
+        self.assertIn("Case 2", take().stdout)
+        with open(os.path.join(self.run_dir, "exams-demo-skill.json"), encoding="utf-8") as fh:
+            self.assertEqual('x = {"a": [1, 2,]}', json.load(fh)[0]["material"][0]["text"])
+        self.log("w", "exam set: demo-skill", good.replace('"title": ', '"title" ', 1))
+        p = take(check=False)
+        self.assertEqual(1, p.returncode)
+        self.assertIn("ask the same agent", p.stderr)
+        self.assertIn("near:", p.stderr)
+
     def test_needs_exams_and_a_change(self):
         self.add([self.exam(n) for n in range(1, 4)])
         p = self.bench("start", "demo-skill", "--run-dir", self.run_dir, check=False)
@@ -1330,6 +1407,12 @@ class LedgerTest(Base):
         self.assertIn("baseline", t)
         check = run("ledger.py", ["check", self.run_id], self.env).stdout
         self.assertIn("not enough runs", check)
+        out = run("scorecard.py", [self.run_dir], self.env).stdout   # no round can forget to measure them
+        self.assertIn("Applied changes against their own target:\n%s" % ids[0], out)
+
+        run("ledger.py", ["target", ids[0], "always_loaded_tokens", "--goal", "5", "--baseline-run", self.run_id], self.env)
+        shown = json.loads(run("ledger.py", ["show", "--component", "demo-skill", "--json"], self.env).stdout)
+        self.assertNotIn("min_n", shown[0]["target_metric"])
 
         run("ledger.py", ["set", ids[1], "rejected", "--reason", "not worth it"], self.env)
         shown = json.loads(run("ledger.py", ["show", "--component", "kit:helper", "--json"], self.env).stdout)

@@ -18,12 +18,19 @@
   approval and privacy lines that a draft loses are listed and need your word.
 - Shared knowledge packs (`packs.py`): facts of a standard or method that several components rest on are kept once in the
   data folder; components carry a marked copy that works without this plugin. The knowledge sensor lists candidates and
-  copies that are outdated or were changed by hand. New scorecard row, metric `knowledge:shared_outdated[:<topic>]`,
+  copies that are outdated or were changed by hand. A pack is stored only with the code that `save` prints together with
+  its text, so nothing goes into several components that the user has not seen. New scorecard row, metric `knowledge:shared_outdated[:<topic>]`,
   setting `packs.max_words`.
 - Exams can be corrected when the standard behind them changes (`"replaces"` in `exams.py add`) and retired
-  (`exams.py retire`). An exam file can no longer choose its own ids.
+  (`exams.py retire`). An exam file can no longer choose its own ids. A broken reply of the exam-writer is refused instead
+  of saving a part of it as exams.
 - The source gate accepts an update as "required" only from sites known as the owner of a standard
   (`mastery.standard_hosts`, the registry, the profile), whatever the agent claims.
+- `config.py` as a command: prints the data folder, the settings that differ from the defaults and folders that do not
+  exist; `config.py init` creates the data folder. A round starts with it, so a moved data folder (`TOOLBOX_REVIEW_DATA`)
+  is found. A settings file that is not valid JSON is reported instead of silently ignored.
+- The scorecard also prints what became of applied changes, measured against their own target; a round could forget to
+  run that check. The inventory names the unit of its always-loaded parts (characters).
 - **Changed:** the `scout` agent has no file access any more, and both web agents start without your CLAUDE.md files
   (`omitClaudeMd`, Claude Code 2.1.271 or later). A test keeps every agent either on the web or on your files.
 - **Changed:** `--run-dir` also takes a run id and refuses folders outside the data folder (exam bench, mastery, packs).
