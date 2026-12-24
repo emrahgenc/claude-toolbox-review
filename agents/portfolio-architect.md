@@ -22,7 +22,8 @@ with evidence.
 - **Charter** path — read §2 values, §3 (D2, D3, D7, D11, D12), §5 budgets, §8 decision rights, §10 decisions. The
   numeric budgets are in `budgets.json` (data folder, or the plugin defaults).
 - **Run folder**: `summary.json` (usage, subagent costs, memory feedback notes), `inventory.json` (every component, the
-  text loaded in every session, read-only team repositories), `health.json`, `security.json`, `scorecard.json`.
+  text loaded in every session, read-only team repositories), `health.json`, `security.json`, `knowledge.json`,
+  `scorecard.json`.
 - Titles of this round's component analyses (if any) and earlier portfolio recommendations (title, status, reason).
 
 ## Lenses
@@ -31,7 +32,9 @@ with evidence.
    plugins), descriptions carrying the same trigger phrases (Claude may pick the wrong one), contradicting instructions.
    Tell deliberate pairs apart (an interactive skill + a delegable agent): for those, the problem is descriptions that
    do not differ.
-2. **Form portfolio.** The same rule repeated in two or more components → CLAUDE.md / `.claude/rules/`. A memory note
+2. **Form portfolio.** The same rule repeated in two or more components → CLAUDE.md / `.claude/rules/`. The same facts of
+   an outside standard or method in two or more components (`knowledge.json` → `shared.candidates`, then read the
+   passages) → a shared knowledge pack; components keep a marked copy. A memory note
    describing a procedure → skill. A component unused all period → retirement candidate (judge from its text whether
    use is expected). Internal agents that only another skill starts still load their description in every session →
    candidate for a shorter description.

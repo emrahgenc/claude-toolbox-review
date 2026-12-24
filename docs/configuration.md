@@ -3,6 +3,19 @@
 All settings live in `~/.claude/toolbox-review/` (or the folder in `$TOOLBOX_REVIEW_DATA`). Each file overrides the
 plugin defaults **key by key**, so plugin updates never overwrite your choices. Keys starting with `_` are comments.
 
+`python3 -I <plugin>/skills/review/scripts/config.py` prints where the data folder is, which of your files exist, your own
+settings, and named folders that cannot be found. A file that is not valid JSON is ignored with a message.
+
+### Moving the data folder
+
+Claude Code protects everything under a `.claude` folder: in the normal permission modes it asks before each write there,
+and allow rules do not change that. With the usual data folder you are asked when a round writes its report, and a round
+that runs while nobody is there may not be able to write it at all. Two ways out:
+
+- run unattended rounds in a permission mode that decides by itself (auto), or
+- keep the data elsewhere: set `"env": {"TOOLBOX_REVIEW_DATA": "~/toolbox-review-data"}` in `~/.claude/settings.json` and
+  move the old folder's content there. Choose a place outside any repository; the folder holds quotes of your work.
+
 ## config.json
 
 | Key | Default | What it does |
@@ -21,6 +34,20 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `prod_guard_words` | `["kubectl", "prod"]` | Words that identify a guard (hook command or deny rule) for those commands |
 | `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes}` |
 | `evidence_folders` | `[]` | Folders of raw evidence (incident logs, exports) whose subfolders should not outlive their use: `{path, max_age_days}` (default 14); older subfolders are flagged for deletion |
+| `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round |
+| `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |
+| `mastery.stop_after` | 2 | Rounds in a row without a gain before a component goes into upkeep |
+| `mastery.upkeep_factor` | 2 | In upkeep, look-ups are this many times rarer (at most once a year) |
+| `mastery.ceiling` | 0.95 | From this exam score (0-1) on, harder exams are asked for before upkeep is granted |
+| `mastery.allowed_terms` | `[]` | General words the leak check mistakes for a name from your machine (a project folder called `payments`) |
+| `mastery.community_hosts`, `mastery.preprint_hosts` | (built-in lists) | Sites whose findings count as community posts or preprints, whatever the agent says. A list replaces the default list |
+| `mastery.standard_hosts` | (built-in list) | Sites of standards bodies. Only they, the registry's sources and the sources in a profile can make an update "required". Add those of your field |
+| `mastery.workspace_hosts` | (built-in list) | Sites that hold company content (wikis, shared documents). Their addresses never go to the web agent |
+| `packs.max_words` | 800 | Longest text of a shared knowledge pack. It holds what changes a decision, not the whole standard |
+| `exams.max_cases` | 6 | Exams per bench. A bench starts two agent runs per exam plus two judges |
+| `exams.min_cases` | 4 | With fewer comparable exams nothing counts as proven |
+| `exams.min_gain` | 0.05 | How much higher (0-1) a draft must score to count as better; below twice this, the bench runs once more |
+| `exams.keep_words` | (built-in list) | Words that mark a safety, approval or privacy rule, in five languages. Lines with them that a draft loses are listed. A list replaces the default list; add your language here |
 | `commit_prefix` | `""` | Prefix for commits the review makes when applying a change (e.g. a ticket id your hooks require) |
 | `followup_window` | `3` | How many of your typed replies after a skill runs can still count as corrections of it. Later replies stay in the episode (marked late) for the reviewer, but are often other work in the same session, so they do not count |
 | `approval_words` | (built-in English + Turkish list) | Extra words that count as "approved" when you answer a proposal |
@@ -39,8 +66,27 @@ plugin defaults **key by key**, so plugin updates never overwrite your choices. 
 | `complexity.additions_per_simplification` | 3 | At least one simplification per this many additions |
 | `retention_days` | 90 | Episode files older than this are offered for deletion |
 | `health.max_fail`, `security.max_fail` | 0 | Allowed FAIL rows |
+| `knowledge.max_stale` | 0 | Outdated standard references allowed in skill and agent texts |
+| `knowledge.registry_max_age_days` | 180 | A standards registry entry not checked for longer is handed to the scout to re-check |
 
 Keep the charter's §5 and `budgets.json` in step: the charter explains, the JSON is what the scorecard reads.
+
+## standards.json
+
+The registry the knowledge sensor checks skill and agent texts against: for each standard (OWASP Top 10, WCAG, NIST SP
+800-61, NIST CSF, OWASP ASVS, CVSS, ISO/IEC 25010, ISO/IEC 27001) its current version, the date it was checked, the
+source, and the patterns that find it in a text. OWASP Top 10 also carries its codes per edition, so a code used with
+its 2021 category is caught. [The defaults](../skills/review/defaults/standards.json) merge key by key with
+`~/.claude/toolbox-review/standards.json`: correct one field, or add a standard your skills rely on:
+
+```json
+{"standards": {"my-standard": {"name": "My Standard", "current": "3", "verified": "2026-12-21",
+  "source": "https://example.org/my-standard", "mention": "\\bMyStd\\b", "version": "\\bMyStd\\s*v(\\d)\\b"}}}
+```
+
+`mention` finds the standard, `version` captures its version (one group); `drafts` lists versions that are drafts.
+Monthly rounds give entries older than `knowledge.registry_max_age_days` to the scout, which confirms or corrects them
+from the standard body's own site; a correction comes to you as a recommendation.
 
 ## CHARTER.md
 
@@ -52,13 +98,17 @@ never edits it.
 
 ```
 ~/.claude/toolbox-review/
-  config.json  budgets.json  CHARTER.md
+  config.json  budgets.json  standards.json  CHARTER.md
   ledger.json            every recommendation, its status history, baseline and target measure
   exams.json             replayable cases that guard skill changes
   state.json             what period was last reviewed
+  mastery/<component>.json   the profiles you confirmed: job, what good looks like, search terms, knowledge, past rounds
+  knowledge/<topic>.md   shared knowledge packs; knowledge/previous/ keeps the editions they replaced
   runs/<yyyymmdd-hhmmss>/
-    summary.json  inventory.json  health.json  security.json  git.json  forge.json  scorecard.json
+    summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json
     episodes/<skill>.json   short summaries of each run of a skill (deleted after retention_days)
+    findings/<component>.json   outside findings after the source gate
+    bench/<component>-<n>/      both versions, tasks, answers, marks, result.json (deleted after retention_days)
     recs.json  report.md
   backups/<recommendation id>/   copies of files outside git, taken before a change
 ```

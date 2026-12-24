@@ -4,13 +4,14 @@ Toolbox Review treats your Claude Code setup as a system that needs maintenance,
 around one loop:
 
 ```
- CHARTER  ── your values, 14 areas, budgets, decision rights ── only you change it
+ CHARTER  ── your values, 15 areas, budgets, decision rights ── only you change it
     │
  SENSORS  (Python, local, deterministic, no model)
-    session episodes · inventory · health · security · git · forge · scorecard
+    session episodes · inventory · health · security · knowledge · git · forge · scorecard
     │      → ~/.claude/toolbox-review/runs/<run>/*.json
  LENSES   (read-only agents, in parallel)
     component-analyst · portfolio-architect · safety-auditor · process-analyst · values-auditor · scout
+    for components you picked: domain-scout (web, no files) → source gate → content-analyst (files, no web)
     │      → recommendations with evidence, impact, effort, door, complexity
  DECISION (main session)
     synthesis → report + scorecard → plain-language menu → apply what you approved (backup, commit)
@@ -55,10 +56,14 @@ Episode ids (`yymmdd-hhmm-<session prefix>`) are stable across runs, so a report
 | process-analyst | D4, D5, D13 | Flow and output quality of AI-assisted work; approval gates; exam candidates |
 | values-auditor | D8 | A sample of components and output against the charter's ten values |
 | scout | D9 | Official release notes and docs since the last scan, tied to your components (no personal data leaves) |
+| domain-scout | D15 | What the field of a component knows today: standards, research, practice, with sources |
+| exam-writer, exam-taker, exam-judge | D13 | Whether a changed version really does the job better, see [Exams](#exams) |
+| content-analyst | D15 | Whether a component meets its own definition of good, and which outside findings fit it |
 
-All are read only (`Read`, `Grep`, `Glob`; the scout adds web search and fetch). If a plugin agent is not yet visible in
-a session, the skill falls back to the built-in `Plan` agent with the agent file as its instructions — never to an agent
-that can write.
+Each agent either reads your files (`Read`, `Grep`, `Glob`) or searches the web (scout, domain-scout: `WebSearch`,
+`WebFetch`), never both, and none can write. If a plugin agent is not yet visible in a session, the skill falls back to the
+built-in `Plan` agent with the agent file as its instructions. The scouts, the content-analyst and the exam agents have no
+fallback: what they cannot do is the point.
 
 ## The ledger
 
@@ -74,6 +79,17 @@ change. Later rounds compare episodes after the change against that baseline and
 Repeated corrections become **exams**: a replayable case (input, expected behaviour) attached to a skill. Before and
 after a skill change the review lists its exams; an exam that passed before and fails after means the change is not
 done.
+
+A self-contained exam (`"mode": "bench"`) runs on the **exam bench**: the current version and a draft answer the same
+exams, and the draft replaces the installed component only if it wins. `bench.py` freezes both versions, hands out the
+tasks, reads the answers from the agents' own logs, runs the exact checks, and counts. Three agents do the rest, none
+can write: `exam-writer` (never told what change is planned), `exam-taker` (plays one version on one exam), `exam-judge`
+(marks both answers without knowing which is which). The same bench shows whether a component's text still adds anything
+for the model that runs it. `mastery.py level` turns profile, exams and past rounds into a level and a stopping rule. See
+[skill mastery](skill-mastery.md#the-exam-bench).
+
+Knowledge that several components rest on lives in one pack in the data folder (`packs.py`). Components carry marked
+copies, not links, so none of them depends on this plugin; the knowledge sensor finds copies that are behind.
 
 ## Decision rights
 

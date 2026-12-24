@@ -13,7 +13,7 @@ sensors (local scripts, no model) → review agents (read only) → report + sco
       → you decide (plain menu) → apply (backup, commit) → measured in later rounds
 ```
 
-Nothing changes without your approval. Nothing leaves your machine.
+Nothing changes without your approval. Your data stays on your machine.
 
 ## What it looks at
 
@@ -25,8 +25,13 @@ Nothing changes without your approval. Nothing leaves your machine.
 | Security | Broad permission rules, production commands guarded only by prose, plain-text secrets in settings (values never printed), unpinned sources |
 | Continuity | Hooks and scripts that silently broke, components outside git, a toolbox with no remote copy, expired logins |
 | Memory | MEMORY.md over the 200-line load limit, broken links, notes that should become rules |
+| Knowledge currency | A review skill that still teaches the 2021 OWASP Top 10 numbering ("injection (A03)"; in 2025 A03 is supply chain), WCAG 2.1 where 2.2 is current — checked against a registry of current standard versions |
 | Process and quality | How your merge/pull requests fare in review (GitLab or GitHub, read only), fixes after merge, AI share of your commits |
 | Technology radar | New Claude Code and model features, tied to the components they would improve |
+| Mastery | For components you pick: is it good at its job? Standards, research and practice of its field, with sources, turned into small changes that fit ([how](docs/skill-mastery.md)) |
+| Exams | A changed component must beat its current version on the same exams, marked blind, before it replaces it |
+| Shared knowledge | Keeps facts several components rest on in one place and names every copy left behind by a new edition |
+| Upkeep and slimming | Stops improving a component when two rounds bring no gain; checks on a new model which instructions are no longer needed |
 | Values | Whether your toolbox follows the rules you wrote down (approval gates, evidence, privacy) |
 
 Every recommendation carries evidence (an episode id and date, file:line, a measure), an impact/effort estimate, whether
@@ -57,6 +62,7 @@ Setup creates `~/.claude/toolbox-review/`, copies the charter template, and asks
 | Command | What happens |
 |---|---|
 | `/toolbox-review:review` | A full round: sensors, review agents, report, decision menu, apply what you approve |
+| `/toolbox-review:review mastery [component]` | Make a component you choose better at its job, with knowledge from outside |
 | `/toolbox-review:review --scheduled` | Unattended: report only, then a notification. Use this in a scheduled task |
 | `/toolbox-review:review decide` | Decide on the latest report later |
 | `/toolbox-review:review status` | Ledger and scorecard, no new collection |
@@ -68,8 +74,8 @@ charter review). The first round is quarterly.
 
 ### The decision menu
 
-Recommendations are shown in everyday words, grouped (security and backup · lighter sessions · skill fixes · tidy-up ·
-measurement). Each option says **what changes, what it costs, and whether you can go back**; ids, codes and file names
+Recommendations are shown in everyday words, grouped (security and backup · lighter sessions · skill fixes ·
+up-to-date knowledge · tidy-up · measurement). Each option says **what changes, what it costs, and whether you can go back**; ids, codes and file names
 sit in the option's preview for those who want them. Unticked items wait for the next round; nothing is deleted.
 
 ## What it reads and writes
@@ -82,6 +88,9 @@ a forge — your own merge/pull requests via `glab api` / `gh api` (GET requests
 Changes to your toolbox happen only after you approve them, one by one; files outside git are backed up first, and
 changes inside git are committed path by path.
 
+**Goes out:** search terms only: Claude Code and model topics, and for mastery the general terms of a field that you
+confirmed first.
+
 **Never:** transcript content in web searches or external calls; secret values in any output; writes to team
 repositories or organisation plugins (findings stay in the report).
 
@@ -92,15 +101,15 @@ repositories or organisation plugins (findings stay in the report).
 [docs/configuration.md](docs/configuration.md) and [examples/config.example.json](examples/config.example.json).
 
 The **charter** (`~/.claude/toolbox-review/CHARTER.md`, from [the template](skills/review/templates/CHARTER.md)) is the
-spine: your values, the 14 areas, budgets, cadence and who decides what. Only you edit it; the review raises "charter
+spine: your values, the 15 areas, budgets, cadence and who decides what. Only you edit it; the review raises "charter
 questions" when it thinks something should change.
 
 ## How it is built
 
 - **Sensors** are plain Python scripts (`skills/review/scripts/`): deterministic, free, repeatable and closed to prompt
   injection. They write JSON into a run folder.
-- **Review agents** (`agents/`) only read (`Read`, `Grep`, `Glob`; the scout also searches the web, without any of your
-  data). They return recommendations; they never decide.
+- **Review agents** (`agents/`) either read your files or search the web, never both, and cannot write. They return
+  recommendations; they never decide.
 - **The main session** synthesises, asks you, applies, commits, and records every recommendation in a ledger with a
   baseline and a target measure.
 

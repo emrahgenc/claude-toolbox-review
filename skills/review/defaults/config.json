@@ -20,6 +20,37 @@
   "prod_guard_words": ["kubectl", "prod"],
   "watchers": [],
   "evidence_folders": [],
+  "mastery": {
+    "max_per_round": 2,
+    "cadence_days": 90,
+    "stop_after": 2,
+    "upkeep_factor": 2,
+    "ceiling": 0.95,
+    "allowed_terms": [],
+    "community_hosts": ["medium.com", "dev.to", "substack.com", "linkedin.com", "reddit.com", "x.com", "twitter.com",
+                        "news.ycombinator.com", "stackoverflow.com", "stackexchange.com", "quora.com", "hashnode.dev",
+                        "youtube.com", "gist.github.com", "wordpress.com", "blogspot.com", "facebook.com"],
+    "preprint_hosts": ["arxiv.org", "ssrn.com", "biorxiv.org", "medrxiv.org", "osf.io", "researchgate.net"],
+    "standard_hosts": ["iso.org", "iec.ch", "ieee.org", "w3.org", "whatwg.org", "ietf.org", "rfc-editor.org", "itu.int",
+                       "nist.gov", "owasp.org", "mitre.org", "first.org", "cisecurity.org", "pcisecuritystandards.org",
+                       "ecma-international.org", "etsi.org", "ansi.org", "astm.org", "oasis-open.org", "omg.org",
+                       "unicode.org", "opengroup.org", "europa.eu", "who.int", "ifrs.org", "ilo.org", "un.org"],
+    "workspace_hosts": ["atlassian.net", "docs.google.com", "drive.google.com", "sharepoint.com", "onedrive.live.com",
+                        "notion.so", "notion.site", "slack.com", "asana.com", "linear.app", "monday.com", "clickup.com",
+                        "trello.com", "airtable.com", "miro.com", "figma.com", "dropbox.com", "box.com", "zendesk.com"]
+  },
+  "packs": { "max_words": 800 },
+  "exams": {
+    "max_cases": 6,
+    "min_cases": 4,
+    "min_gain": 0.05,
+    "keep_words": ["never", "do not", "don't", "must", "only after", "approv", "confirm", "permission", "secret", "password",
+                   "token", "credential", "privacy", "personal data", "customer", "legal", "delete", "production", "irrevers",
+                   "asla", "onay", "sakın", "gizli", "parola", "şifre", "kişisel veri", "müşteri", "silme",
+                   "niemals", "nie ", "nicht ohne", "freigabe", "bestätig", "geheim", "passwort", "lösch",
+                   "nunca", "jamás", "aprob", "confirmar", "secreto", "contraseña", "borrar",
+                   "jamais", "approuv", "mot de passe", "supprimer"]
+  },
   "commit_prefix": "",
   "followup_window": 3
 }

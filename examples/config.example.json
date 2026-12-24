@@ -8,7 +8,7 @@
     "exclude": ["my-plugin:experimental"]
   },
   "team_repos": ["~/code/team-service"],
-  "process_paths": [".sdlc/", "docs/decisions/"],
+  "process_paths": ["docs/decisions/", "docs/plans/"],
   "forge": { "type": "gitlab", "host": "gitlab.example.com" },
   "prod_markers": [
     "kubectl\\s+(?:delete|exec|rollout|scale|apply|edit|patch|drain)",

@@ -184,7 +184,7 @@ def cmd_annotate(a):
     print("annotated %d rec(s)" % len(data))
 
 
-GROUP_ORDER = ["security", "lighter", "skill", "tidy", "measure"]
+GROUP_ORDER = ["security", "lighter", "skill", "knowledge", "tidy", "measure"]
 IMPACT_ORDER = {"high": 0, "medium-high": 1, "medium": 2, "low": 3}
 # Ledgers written before 0.1 used Turkish codes; read them as the canonical ones.
 LEGACY = {"güvenlik": "security", "hafiflet": "lighter", "düzen": "tidy", "ölçüm": "measure",
@@ -250,8 +250,9 @@ def cmd_target(a):
     before = parse_iso(a.before or r.get("applied_at"))
     base, n = m.compute(run_dir, a.name, before=before)
     r["target_metric"] = {"name": a.name, "baseline": base, "baseline_n": n, "baseline_run": a.baseline_run,
-                          "goal": parse_value(a.goal), "direction": a.direction, "min_n": a.min_n,
-                          "rule": m.rule(a.name)}
+                          "goal": parse_value(a.goal), "direction": a.direction, "rule": m.rule(a.name)}
+    if a.name.startswith("skill:"):   # everything else is one reading per run and needs no minimum
+        r["target_metric"]["min_n"] = a.min_n
     save(db)
     print("%s target %s: baseline %s (n=%s) -> goal %s (%s)" % (r["id"], a.name, base, n, a.goal, a.direction))
 

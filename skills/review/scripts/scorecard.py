@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Scorecard for one Toolbox Review run: every charter budget, its value today, the threshold, and the trend.
 
-Reads the run folder (summary.json, inventory.json, health.json, security.json, forge.json, git.json), the ledger and
-the budgets (plugin defaults overlaid with ~/.claude/toolbox-review/budgets.json). Writes scorecard.json into the run
-folder and prints a Markdown table. Labels are English; the review translates them into the user's language when it
-writes the report. The trend compares with the most recent earlier run that has a scorecard.
+Reads the run folder (summary.json, inventory.json, health.json, security.json, knowledge.json, forge.json, git.json),
+the ledger and the budgets (plugin defaults overlaid with ~/.claude/toolbox-review/budgets.json). Writes scorecard.json
+into the run folder and prints a Markdown table, then what `ledger.py check` says about the applied changes, so that no
+round forgets to measure them. Labels are English; the review translates them into the user's
+language when it writes the report. The trend compares with the most recent earlier run that has a scorecard.
 
 Usage: scorecard.py RUN_DIR
 """
+import argparse
 import datetime as dt
 import glob
 import json
@@ -18,6 +20,10 @@ import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("tr_config", os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.py"))
 CFG = _ilu.module_from_spec(_spec)
 _spec.loader.exec_module(CFG)
+
+_spec = _ilu.spec_from_file_location("tr_ledger", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py"))
+LEDGER = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(LEDGER)
 
 DATA = CFG.data_dir()
 BUILTIN_AGENTS = ("general-purpose", "Explore", "Plan", "fork", "claude")
@@ -89,6 +95,34 @@ def main():
     if sc:
         row(rows, "security_fail", "Security: findings", sc.get("FAIL", 0), "<= %d FAIL" % b["security"]["max_fail"],
             sc.get("FAIL", 0) <= b["security"]["max_fail"], "%d warnings" % sc.get("WARN", 0))
+
+    kn = load(os.path.join(run_dir, "knowledge.json"))
+    if "stale_references" in kn:
+        kb = b.get("knowledge", {})
+        stale = kn["stale_references"]
+        worst = sorted(((k, v.get("stale", 0)) for k, v in (kn.get("components") or {}).items() if v.get("stale")),
+                       key=lambda kv: -kv[1])
+        due = len((kn.get("registry") or {}).get("due", []))
+        row(rows, "knowledge_stale", "Outdated standard references in skill texts", stale,
+            "<= %d" % kb.get("max_stale", 0), stale <= kb.get("max_stale", 0),
+            "; ".join(x for x in (", ".join("%s %d" % kv for kv in worst)[:160],
+                                  "registry: %d to re-check" % due if due else "") if x))
+
+    shared = kn.get("shared") or {}
+    if shared.get("packs"):
+        behind = shared["outdated"] + shared["edited"]
+        row(rows, "shared_outdated", "Copies of shared knowledge behind their pack or changed by hand", behind, "0",
+            behind == 0, "%d pack(s) in %d copies" % (shared["packs"], len(shared["copies"])))
+
+    profiles = [p for p in (load(f) for f in glob.glob(os.path.join(DATA, "mastery", "*.json"))) if p.get("component")]
+    if profiles:
+        spec = _ilu.spec_from_file_location("tr_mastery", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mastery.py"))
+        mastery = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(mastery)
+        levels = [mastery.level(p)[0] for p in profiles]
+        info(rows, "mastery_profiles", "Components with a confirmed mastery profile", len(levels) - levels.count("draft"),
+             " · ".join(["%s %d" % (l, levels.count(l)) for l in ("draft", "described", "examined", "improving", "upkeep")
+                         if l in levels] + ["due %d" % len([p for p in profiles if mastery.due(p)])]))
 
     skills = summary.get("skills", {})
     eps = sum(v.get("episodes", 0) for v in skills.values())
@@ -163,6 +197,9 @@ def main():
         t = (" %s (was %s)" % (r["trend"], r["previous"])) if r.get("trend") else ""
         print("| %s | %s%s | %s | %s | %s |" % (r["label"], r["value"], t, r["limit"],
                                                {"OK": "ok", "OVER": "over", "INFO": "-"}[r["status"]], r["note"]))
+    if applied and os.path.realpath(os.path.dirname(run_dir)) == os.path.realpath(os.path.join(DATA, "runs")):
+        print("\nApplied changes against their own target:")
+        LEDGER.cmd_check(argparse.Namespace(run=os.path.basename(run_dir)))
 
 
 if __name__ == "__main__":
