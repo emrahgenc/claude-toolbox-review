@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 — 2026-12-24
+
+### Fixed
+
+- **Mastery offered four components, however many there were.** The question tool holds four options, and the rest of the
+  list was never mentioned. Now every maintained skill and agent is shown, numbered, with its purpose, and you name as many
+  as you like. What does not fit into the run waits its turn (`mastery.py pick`, `mastery-picks.json`) and is offered first
+  next time.
+- The list says what is not in it and why: installed plugins, skills and agents in project folders, agents that share a
+  skill's name. Setup names every component it will maintain instead of a summary.
+- Usage in that list covers 30 days instead of the days since the last reviewed round, which made most tools look unused.
+- **Agents in subfolders were not found.** `~/.claude/agents/` and the `agents/` folder of a plugin are read with their
+  subfolders, and an agent goes by the `name` in its frontmatter, as in Claude Code. `maintained.exclude` and
+  `auto_discover` now apply to agents too.
+- `team_repos` written with `~` were reported as missing by the inventory.
+
+### Added
+
+- `maintained.extra_agent_dirs`: agent folders outside `~/.claude`, the counterpart of `extra_skill_dirs`.
+
 ## 0.2.0 — 2026-12-24
 
 ### Added

@@ -23,12 +23,16 @@ patience.
                        → better: the draft replaces the installed version · not better: nothing changes
 ```
 
-**You pick the components.** The plugin lists what is installed on your machine; nothing is preselected and there is no
-built-in list of skills worth improving. Without a profile you confirmed, nothing is looked up. A tool that only automates
-a private procedure has nothing to learn outside, and the maintenance round is enough for it.
+**You pick the components.** The plugin lists every skill and agent you maintain, numbered, with what it does and how often
+it ran in the last 30 days. You choose as many as you like; each run takes the first two (`mastery.max_per_round`) and the
+rest wait their turn. What is on your machine but not in the list is named with the reason: installed plugins (an update
+would overwrite a change) and project folders (they may belong to a team; [settings](configuration.md#configjson) for your
+own). Nothing is preselected and there is no built-in list of skills worth improving. Without a profile you confirmed,
+nothing is looked up. A tool that only automates a private procedure has nothing to learn outside, and the maintenance
+round is enough for it.
 
 ```
-/toolbox-review:review mastery                 choose from what is installed
+/toolbox-review:review mastery                 choose from the whole list
 /toolbox-review:review mastery my-plugin:thing    one component
 ```
 
