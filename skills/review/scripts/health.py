@@ -229,10 +229,11 @@ def named(skill):
     """Finds a call of this skill in a prompt: "/name", "the skill name", "the name skill", a plugin's skill also as plain
     "plugin:name" and a hyphenated name in backticks, because no other word looks like that. Not a part of a path or of a
     longer name."""
-    name, q = re.escape(skill), "[\"'`*]*"
+    name, q, plain = re.escape(skill), "[\"'`*]*", not re.search(r"[:-]", skill)
+    the = r"\bthe\s+" if plain else ""   # "review" and "report" are ordinary words too
     ways = [r"(?<![\w/.:~-])/%s%s(?![\w:/-])" % ("?" if ":" in skill else "", name),
-            r"\bskill\s+(?:named\s+|called\s+)?%s%s(?![\w:/-])" % (q, name),
-            r"(?<![\w/.:~-])%s%s\s+skill\b" % (name, q)] + (["`%s`" % name] if "-" in skill else [])
+            r"%s\bskill\s+(?:named\s+|called\s+)?%s%s(?![\w:/-])" % (the, q, name),
+            r"%s(?<![\w/.:~-])%s%s%s\s+skill\b" % (the, q, name, q)] + ([] if plain else ["`%s`" % name])
     return re.compile("|".join(ways))
 
 

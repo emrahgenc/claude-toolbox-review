@@ -171,7 +171,7 @@ def github(host, since, ai_rx):
             "merged_at": pr.get("merged_at"), "hours_to_merge": hours(it.get("created_at"), pr.get("merged_at")),
             "review_threads": threads, "pipelines": len(runs), "failed_pipelines": len(bad),
             "failed_jobs": sorted({name for _, name in bad}), "failed_same_commit_passed": len([c for c in bad if c in good]),
-            "last_pipeline": ("failed" if set(last.values()) & set(failing) else "success") if runs else None,
+            "last_pipeline": ("failed" if set(last.values()) & set(failing) else "success") if last else None,
             "commits": len(commits or []),
             "ai_commits": ai_count([(c.get("commit") or {}).get("message") for c in commits or []], ai_rx),
             "squash_commit_sha": pr.get("merge_commit_sha") if pr.get("merged_at") else None, "merge_commit_sha": None,

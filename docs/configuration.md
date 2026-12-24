@@ -31,7 +31,9 @@ Two ways out:
 ```
 
 These rules hold for every session, not only for the round. Leave out the last two and only the outside scan is missing. Add
-a `Read(…)` rule for each folder you named in `maintained` or `team_repos`.
+a `Read(…)` rule for each folder you named in `maintained` or `team_repos`. Without rules of their own, the review agents
+also do without your project memories (`~/.claude/projects/*/memory/**`), hook scripts and settings files; the sensors still
+check those.
 
 Move the old folder's content to the new place yourself. Choose one outside any repository; the folder holds quotes of
 your work.

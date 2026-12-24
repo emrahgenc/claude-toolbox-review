@@ -352,6 +352,7 @@ class OutwardWritesTest(unittest.TestCase):
             ("V=\"$(sed -n 's/.*version(\"//p' f)\"\ngit push origin \"$V\"", (1, 0, 0)),
             ("cat <<'END-MSG'\nit's done; git push\nEND-MSG\ngit push", (1, 0, 0)),
             ("cat <<\\EOF\nit's done\nEOF\ngit push", (1, 0, 0)),
+            ('git commit -m "Fix bash quoting" -F - <<\'EOF\'\nit\'s done\nEOF\ngit push', (1, 0, 0)),
             ("x=$((1<<n))\ngit push\nn", (1, 0, 0)), ("cat <<< 'a'\ngit push\na", (1, 0, 0))))
 
     def test_commands_that_are_only_text_do_not_count(self):
@@ -371,13 +372,15 @@ class OutwardWritesTest(unittest.TestCase):
     def test_an_order_to_send_is_an_approval_and_a_condition_is_not(self):
         for text in ("write it", "post them all", "merge it now please.", "do it", "yaz", "hepsini yaz", "birleştir.",
                      "gönderelim", "başlayalım", "onaylıyorum", "uygula", "1, 3", "b", "do it, thanks", "ship it, looks good",
-                     "send it \U0001F44D", "do it then", "uygulamaya geç", "devam edelim", "evet"):
+                     "send it \U0001F44D", "do it then", "uygulamaya geç", "devam edelim", "evet",
+                     "evet, sorun değil", "ok, don't worry"):
             self.assertEqual(self.c.classify(text), "approval", text)
         for text in ("write the report again", "merge the two tables", "yaz ama daha kısa olsun", "send it to me first",
                      "merge it but fix the title first", "write it again, but shorter", "merge all three files into one",
                      "gönderme", "başlama", "uygulama", "onaylamıyorum", "1, 3 but not 4", "yes, but fix the title first",
                      "ok but don't push", "gönder ama önce başlığı düzelt", "devam etme", "başlatma", "onay vermiyorum",
-                     "gönderilmesin", "send it?"):
+                     "gönderilmesin", "send it?", "yes, don't delete it", "yes, not now", "yes, except the second",
+                     "tamam yayınlama"):
             self.assertEqual(self.c.classify(text), "correction", text)
 
 
@@ -566,6 +569,14 @@ class SetupTest(unittest.TestCase):
         self.assertEqual([c["status"] for c in self.rows("health", "claude.demo")], ["OK"])
 
 
+    def test_an_ordinary_word_is_not_a_call(self):
+        named = script_module("health").named
+        for text in ("Run /review now", "Run the skill review.", "Run the `review` skill"):
+            self.assertTrue(named("review").search(text), text)
+        for text in ("Use the code review skill", "review skill usage", "which skill review files exist", "~/x/review"):
+            self.assertFalse(named("review").search(text), text)
+
+
 class ForgeTest(unittest.TestCase):
     """The forge sensor against command line tools that answer from a list."""
 
@@ -626,6 +637,8 @@ print(json.dumps(hit[0]))
         again = [run_(1, 1, "unit", "failure"), run_(2, 1, "unit", "cancelled"), run_(3, 1, "unit", None)]
         d, _ = self.rows("github", found + [[checks, {"check_runs": again}]])
         self.assertEqual(d["mrs"][0]["last_pipeline"], "failed")     # cancelled or still running says nothing
+        d, _ = self.rows("github", found + [[checks, {"check_runs": again[1:]}]])
+        self.assertIsNone(d["mrs"][0]["last_pipeline"])
 
 
 class TextsTest(unittest.TestCase):

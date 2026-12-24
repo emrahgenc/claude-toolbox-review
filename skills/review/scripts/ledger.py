@@ -285,8 +285,7 @@ def target_verdict(r, run_dir, m):
     note, comparable = "", tm.get("rule") == m.counted_with(run_dir, tm["name"])
     if not comparable:
         # Counted differently now: count the baseline again the same way, so the new rule is not mistaken for an
-        # improvement. Where that is impossible
-        # (retention deletes the episodes and keeps the folder) there is no verdict.
+        # improvement. Where that is impossible (retention deletes the episodes and keeps the folder) there is no verdict.
         base_dir = os.path.join(DATA, "runs", tm.get("baseline_run") or "-")
         again = m.compute(base_dir, tm["name"], before=after)[0] if m.recountable(tm["name"]) else None
         if again is not None:

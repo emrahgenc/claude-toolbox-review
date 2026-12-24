@@ -274,14 +274,15 @@ _APPROVAL_WORDS = [r"yes", r"yep", r"ok(?:ay)?", r"sure", r"go(?: ahead)?\b", r"
                    ] + list(CFG.config().get("approval_words", []))
 APPROVAL_RE = re.compile(r"(?i)^\s*(" + "|".join(_APPROVAL_WORDS) + ")")
 # A yes with a condition or a no in it steers: what follows was not simply approved.
-CONDITION_RE = re.compile(r"(?i)\b(?:but|not yet|(?:don['’]?t|do not) (?:push|send|merge|post|publish|submit|commit|write|do)|"
-                          r"ama|fakat|ancak|değil|etme|yapma|gönderme|verm\w+)\b")
+CONDITION_RE = re.compile(r"(?i)\b(?:but|not (?:yet|now)|except|however|(?:don['’]?t|do not) (?!worry|mind|forget)\w+|"
+                          r"ama|fakat|ancak|hariç|(?<!sorun )değil|etme|yapma|gönderme|yayınlama|paylaşma|verm\w+)\b")
 CHOICE_RE = re.compile(r"^\s*[0-9][0-9\s,.-]*$|^\s*[a-dA-D]\s*$")
 NEW_WORK_RE = re.compile(r"(^|\s)/[a-z][\w:-]{2,}")
 # Outward writes (charter V2): pushes and writes to the forge (GitLab, GitHub) that run through Bash. The command is read
 # the way a shell reads it, because the words also stand in searches, commit messages and texts that are only quoted.
 HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([\w.-]+)\1")
-SHELL_READS_RE = re.compile(r"(?<![\w.-])(?:bash|sh|zsh|ssh)['\"]?(?:\s[^|;&]*)?$")   # `bash <<EOF`: the text is commands
+# `bash <<EOF`: the text is commands. Only where a command starts, not in a title that mentions bash.
+SHELL_READS_RE = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|nohup|exec|command|time)\s+)*(?:/\S+/)?(?:bash|sh|zsh|ssh)(?:\s[^|;&()]*)?$")
 SHELL_WORDS = {"sudo", "env", "time", "command", "nohup", "exec", "then", "do", "else", "elif", "if", "while", "until",
                "!", "{", "xargs", "timeout", "nice"}
 # Options of these that take the next word, so that it is not read as the command.
@@ -410,7 +411,7 @@ def simple_commands(text):
 def api_write(args, whole):
     """Whether `gh api` / `glab api` with these arguments writes. Both send POST when they get fields and no method; a
     GraphQL call is a write only when its query is a mutation. A query that stands elsewhere (a variable, a file, the
-    standard input) is looked for in the whole command."""
+    standard input) is looked for in the whole command, by its word; a file from an earlier call is not seen."""
     method, fields, endpoint, i = "", [], "", 0
     while i < len(args):
         a = args[i]
