@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+### Added
+
 - Mastery (`/toolbox-review:review mastery [component]`, charter D15): for components you pick, a profile of the job and
   of what a good result looks like; `domain-scout` looks up the standards, research and practice of the field;
   `mastery.py gate` ranks each finding by its sources; `content-analyst` proposes small changes that fit. Only general
@@ -31,13 +33,6 @@
   is found. A settings file that is not valid JSON is reported instead of silently ignored.
 - The scorecard also prints what became of applied changes, measured against their own target; a round could forget to
   run that check. The inventory names the unit of its always-loaded parts (characters).
-- **Changed:** the `scout` agent has no file access any more, and both web agents start without your CLAUDE.md files
-  (`omitClaudeMd`, Claude Code 2.1.271 or later). A test keeps every agent either on the web or on your files.
-- **Changed:** `--run-dir` also takes a run id and refuses folders outside the data folder (exam bench, mastery, packs).
-  Retention covers everything that may quote your work: also `findings/`, `shared/`, `knowledge.json` and the drafts of
-  exams, profiles and look-ups.
-- **Changed:** `inventory.json` → `team_repos` counts files under your own `process_paths` (`process_files`) instead of the
-  folder of one particular process template.
 - `tests/test_community.py` keeps home paths, private mail addresses and names from a contributor's own toolbox out of
   the repository and its recent commit messages; the rule is in CLAUDE.md.
 - Knowledge sensor (`knowledge.py`): standards cited in maintained skill and agent texts are checked against a
@@ -45,13 +40,45 @@
   Top 10 code used with its 2021 category (A03 was injection; in 2025 it is software supply chain failures), or a bare
   code whose meaning changed. New scorecard row, `knowledge:stale_refs[:<component>]` metric, `knowledge` budgets;
   the component analyst reads the rows, the scout re-checks registry entries older than 180 days.
-- Metrics: `skill:<plugin>:<name>:<measure>` works for plugin skills (it was rejected as an unknown metric), and a
-  bare `skill:<name>:<measure>` finds a plugin skill's episodes when the name is unique. Targets written for plugin
-  skills before this measured nothing.
-- Collector: a print-mode run (`entrypoint` `sdk-*`, e.g. a watcher or cron) is recorded with trigger `headless`,
-  and its outward writes are counted as `writes_unattended` instead of `writes_without_approval`.
-- Collector: a short typed message right before the next command or skill starts ("open the branch") is classed as
-  new work, not a correction of the skill that just ran.
+
+### Fixed
+
+Measurement fixes that the improvement loop depends on: a change can only be judged if its cost and its corrections
+are counted right.
+
+- **Subagent cost read as zero.** Background agents, the default in recent Claude Code versions, report no tokens to
+  the main transcript, so every skill's subagent cost was missing. Cost now comes from each subagent's own transcript
+  (`<session>/subagents/`), linked by the call that started it, nested agents included. Episodes gain
+  `tokens.subagents`, `first_turn_total` and `episode_total`; summaries gain `first_turn_total_cost_median`,
+  `subagent_runs`, `subagent_cost_median` and `subagents_unresolved`. The component analyst now judges "move this
+  work into a subagent" on the total, because a subagent moves cost rather than removing it.
+- **Other work counted as corrections.** Once a skill had finished, later messages in the same session about
+  unrelated work counted as corrections of it. Only the first `followup_window` typed replies (new setting, default 3)
+  count now; later ones stay in the episode marked `late`, for the reviewer.
+- **Old baselines compared with the new count.** A ledger target whose baseline was counted under the old rule is
+  recounted from its baseline run (or flagged when that run is gone), and the generic check says when corrections are
+  not comparable, so the new rule is never reported as an improvement.
+- **Plugin skills could not be measured.** `metrics.py` rejected skill names containing `:` (`plugin:skill`), and
+  a bare `skill:<name>:<measure>` looked for `<name>.json` while plugin skills are stored as `<plugin>__<name>.json`.
+  A bare name now finds the plugin skill's episodes when exactly one matches, so older targets measure again.
+- **Unattended writes counted as unapproved.** A print-mode run (`entrypoint` `sdk-*`: a watcher, cron or CI) has
+  nobody to ask. It is recorded with trigger `headless`, and its outward writes are counted as `writes_unattended`
+  instead of `writes_without_approval`.
+- **A request for the next step counted as a correction.** A short typed message after which the model starts the
+  next skill ("open the branch", right after a skill proposed it) is classed as new work.
+
+### Changed
+
+- Collector table: new `corr` (counted, late ones in brackets), `all/med` (run plus subagents) and `sub` columns; the
+  `deny` column is gone (denials still count as corrections).
+- Scorecard "costliest skills" uses the cost with subagents.
+- The `scout` agent has no file access any more, and both web agents start without your CLAUDE.md files
+  (`omitClaudeMd`, Claude Code 2.1.271 or later). A test keeps every agent either on the web or on your files.
+- `--run-dir` also takes a run id and refuses folders outside the data folder (exam bench, mastery, packs).
+  Retention covers everything that may quote your work: also `findings/`, `shared/`, `knowledge.json` and the drafts of
+  exams, profiles and look-ups.
+- `inventory.json` → `team_repos` counts files under your own `process_paths` (`process_files`) instead of the
+  folder of one particular process template.
 
 ## 0.1.0 — 2026-11-26
 

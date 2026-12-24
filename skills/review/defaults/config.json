@@ -51,5 +51,6 @@
                    "nunca", "jamás", "aprob", "confirmar", "secreto", "contraseña", "borrar",
                    "jamais", "approuv", "mot de passe", "supprimer"]
   },
-  "commit_prefix": ""
+  "commit_prefix": "",
+  "followup_window": 3
 }

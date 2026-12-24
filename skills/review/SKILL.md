@@ -169,9 +169,15 @@ out and say that a new session has them.
 
 **`--scheduled` stops here:** `collect_episodes.py --mark-reviewed <run>`; send a notification (`PushNotification`
 via `ToolSearch` `select:PushNotification` if available): "Toolbox report ready (<round type>): <N> recommendations,
-<M> high impact, <K> budgets over. To decide: /toolbox-review:review decide". Without the tool, print the report path.
+<M> high impact, <K> budgets over. To decide, in a new session: /toolbox-review:review decide". Without the tool,
+print the report path. Say the same in the closing message: `decide` belongs in a fresh session, not in this one.
 
 ## Step 5 — The user decides (plain language)
+
+**Start `decide` in a new session.** A session that already holds the round (sensors, agent reports) makes every
+later call re-read all of it; `decide` needs only `ledger.py menu` and the top of `report.md` (summary, charter
+questions). Read other run files only for an item you are about to apply. If this session already ran the round,
+say so in one line and suggest a new session before showing the menu; go on if the user starts it here anyway.
 
 **Standard (charter V1):** someone who has never seen this system or the project must be able to read the menu and
 choose with confidence. Looking at an option they must understand: **what changes, what it costs me, can I go back.**
@@ -214,6 +220,9 @@ below, with `ledger.py edit <id> plain_title="…" plain_effect="…" plain_cost
 
 ## Step 6 — Apply (approved only, one by one)
 
+0. **Group by file.** Sort the approved items by the file they change; read each file once (a range or `grep` where
+   the change is local), make all its edits, run its checks, then commit per repository (only the touched paths,
+   item 6). Items on the same file share one read, not one commit message: name every id in it.
 1. **One-way doors** (delete, retire, move, rename, a command-blocking hook, permission rules, `settings.json`): say
    in one line what will happen and get a separate yes.
 2. A file outside any git repository: copy it first to `~/.claude/toolbox-review/backups/<id>/`. Never copy secrets
