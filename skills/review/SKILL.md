@@ -61,7 +61,10 @@ Never edit the charter; write charter changes into the report as "charter questi
    (`~` stays `~`). Mention the other keys in one line (`process_paths`, `prod_markers`, `watchers`, `evidence_folders`,
    `commit_prefix`, `maintained`: the folders of plugins and skills the user develops outside `~/.claude`).
 4. Run `python3 -I $S/config.py` again: a folder it reports as NOT FOUND is a wrong path, ask for the right one. Then run
-   `python3 -I $S/inventory.py` and show in a few lines what will be maintained (skills, agents, plugins, hooks).
+   `python3 -I $S/inventory.py` and show what will be maintained: every skill and agent by name, not only a number or
+   examples, then plugins and hooks in a line. Say also what it found and will not maintain (installed plugins, project
+   folders). Ask whether a project folder among them is the user's own rather than a team's; if so, add its
+   `.claude/skills` and `.claude/agents` to `maintained.extra_skill_dirs` and `maintained.extra_agent_dirs`.
 5. Offer a weekly unattended round. Create it only on a yes: in the desktop app with the scheduled-tasks tool (prompt:
    "Run /toolbox-review:review --scheduled"); elsewhere tell the user how (`/schedule` or their own scheduler). Say
    that scheduled runs only write a report. If the data folder lies under a `.claude` folder, say also: Claude Code asks

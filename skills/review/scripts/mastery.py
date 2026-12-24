@@ -19,7 +19,9 @@ When is it good enough? Nobody declares that; `level` works it out from the prof
 Upkeep means: mastery.stop_after rounds in a row brought no gain by the same yardstick (job, criteria, exams). Then only
 outdated or refuted knowledge is looked for, half as often. New criteria or exams change the yardstick and end it.
 
-  mastery.py candidates [--run-dir DIR]          maintained components with usage, cited standards, profile state
+  mastery.py candidates [--run-dir DIR]          every maintained component, numbered, with purpose, usage, cited
+                                                 standards and profile state; then what is not in the list and why
+  mastery.py pick COMPONENT… [--drop]            note the user's choice; what does not fit into this run waits its turn
   mastery.py save --file profile.json            check and store a profile as a draft
   mastery.py confirm COMPONENT                   the user said yes to the stored profile
   mastery.py list | show COMPONENT | due         all profiles | one | confirmed ones whose look-up is due
@@ -50,6 +52,7 @@ _spec.loader.exec_module(CFG)
 
 DATA = CFG.data_dir()
 FOLDER = os.path.join(DATA, "mastery")
+PICKS = os.path.join(DATA, "mastery-picks.json")
 TIERS = ("standard", "research", "practitioner", "preprint", "community")   # strongest first
 CLASSES = ("required", "opportunity", "retire", "watch")
 TICKET = re.compile(r"\b([A-Z][A-Z0-9]+)-\d+\b")
@@ -113,6 +116,16 @@ def profile(component):
     if not p:
         sys.exit("no profile for %s" % component)
     return p
+
+
+def picks():
+    """What the user chose and no round has closed yet, in their order."""
+    here = components()
+    return [n for n in load(PICKS, []) or [] if n in here]
+
+
+def per_round():
+    return max(1, settings().get("max_per_round", 2))
 
 
 def profiles():
@@ -383,19 +396,54 @@ def cmd_candidates(a):
     run_dir = a.run_dir or (sorted(glob.glob(os.path.join(DATA, "runs", "*"))) or [""])[-1]
     summary = load(os.path.join(run_dir, "summary.json"), {}) or {}
     cited = (load(os.path.join(run_dir, "knowledge.json"), {}) or {}).get("components", {})
+    inv = load(os.path.join(run_dir, "inventory.json"), {}) or {}
+    purpose = {e["name"]: e.get("about") for part in ("user_agents", "plugin_agents", "personal_skills")
+               for e in inv.get(part, [])}
     agents = (summary.get("usage") or {}).get("agents", {})
     state = {p["component"]: p for p in profiles()}
-    rows = []
+    waiting, rows = picks(), []
     for name, kind in components().items():
         runs = (summary.get("skills", {}).get(name) or {}).get("episodes", 0) if kind == "skill" \
             else (agents.get(name) or {}).get("calls", 0)
         p = state.get(name)
         rows.append((-runs, name, kind, sorted((cited.get(name) or {}).get("standards", {})),
                      "-" if not p else level(p)[0] + (", due" if due(p) else "")))
-    for runs, name, kind, standards, st in sorted(rows):
-        print("%-40s %-6s runs %-4d profile %-22s cites %s" % (name, kind, -runs, st, ", ".join(standards) or "-"))
-    if not rows:
+    if rows:
+        print("%d maintained skills and agents, runs counted since %s. The user chooses from all of them:" % (
+            len(rows), (summary.get("since") or "?")[:10]))
+    else:
         print("(no maintained skills or agents found)")
+    for i, (runs, name, kind, standards, st) in enumerate(sorted(rows), 1):
+        print("%3d  %-40s %-6s runs %-4d profile %-22s cites %s" % (i, name, kind, -runs, st, ", ".join(standards) or "-"))
+        if purpose.get(name):
+            print("     %s" % purpose[name])
+    twins = sorted(set(CFG.personal_agents()) & set(CFG.personal_skills()))
+    if twins:
+        print("agents that share a skill's name and have no row of their own: %s" % ", ".join(twins))
+    if waiting:
+        print("chosen earlier, waiting their turn: %s" % ", ".join(waiting))
+    count = lambda e: " and ".join("%d %s" % (e[k], k[:-1] if e[k] == 1 else k) for k in ("skills", "agents") if e.get(k))
+    own = {n.split(":")[0] for n in components() if ":" in n}
+    plugins = [(p["plugin"].split("@")[0], count(p)) for p in inv.get("plugins", []) if p.get("enabled")]
+    for what, found in (
+            ("installed plugins; an update would overwrite every change", [(n, c) for n, c in plugins if c and n not in own]),
+            ("project folders; they may belong to a team", [(p["project"], count(p)) for p in inv.get("projects", [])])):
+        if found:
+            print("not in the list - %s:" % what)
+            for name, n in found:
+                print("     %s: %s" % (name, n))
+
+
+def cmd_pick(a):
+    here, now = components(), picks()
+    unknown = [n for n in a.component if n not in here and not a.drop]
+    if unknown:
+        sys.exit("not one of the maintained skills or agents (see `candidates`): %s" % ", ".join(unknown))
+    rest = [n for n in now if n not in a.component]
+    now = rest if a.drop else list(dict.fromkeys(a.component)) + rest   # what the user just named comes first
+    write(PICKS, now)
+    print("this run: %s" % (", ".join(now[:per_round()]) or "-"))
+    print("waiting for the next: %s" % (", ".join(now[per_round():]) or "-"))
 
 
 def cmd_save(a):
@@ -586,6 +634,8 @@ def cmd_round(a):
         rounds.append(entry)
     p["rounds"] = rounds
     write(profile_path(a.component), p)
+    if a.component in picks():
+        write(PICKS, [n for n in picks() if n != a.component])
     now, then = level(p)
     print("round %s: %s\nlevel: %s%s - %s" % (run, what, now, " (was %s)" % before if now != before else "", then))
 
@@ -598,6 +648,8 @@ def cmd_level(a):
                                               " · DUE: " + "; ".join(due(p)) if due(p) else ""))
     if not rows:
         print("(none)")
+    if picks() and not a.component:
+        print("chosen, waiting their turn: %s" % ", ".join(picks()))
 
 
 def cmd_reopen(a):
@@ -612,6 +664,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("candidates").add_argument("--run-dir")
+    g = sub.add_parser("pick")
+    g.add_argument("component", nargs="+")
+    g.add_argument("--drop", action="store_true", help="the user no longer wants these")
     sub.add_parser("save").add_argument("--file", required=True)
     for name in ("confirm", "show", "brief", "scanned", "reopen"):
         sub.add_parser(name).add_argument("component")
@@ -629,8 +684,8 @@ def main():
     if not a.cmd:
         ap.print_help()
         return
-    {"candidates": cmd_candidates, "save": cmd_save, "confirm": cmd_confirm, "list": cmd_list, "due": cmd_list,
-     "show": lambda a: print(json.dumps(profile(a.component), ensure_ascii=False, indent=2)),
+    {"candidates": cmd_candidates, "pick": cmd_pick, "save": cmd_save, "confirm": cmd_confirm, "list": cmd_list,
+     "due": cmd_list, "show": lambda a: print(json.dumps(profile(a.component), ensure_ascii=False, indent=2)),
      "brief": cmd_brief, "gate": cmd_gate, "scanned": cmd_scanned, "round": cmd_round, "level": cmd_level,
      "reopen": cmd_reopen}[a.cmd](a)
 

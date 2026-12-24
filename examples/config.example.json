@@ -4,7 +4,8 @@
   "maintained": {
     "auto_discover": true,
     "plugin_dirs": ["~/code/my-claude-plugin"],
-    "extra_skill_dirs": [],
+    "extra_skill_dirs": ["~/code/my-app/.claude/skills"],
+    "extra_agent_dirs": ["~/code/my-app/.claude/agents"],
     "exclude": ["my-plugin:experimental"]
   },
   "team_repos": ["~/code/team-service"],

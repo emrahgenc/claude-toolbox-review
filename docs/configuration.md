@@ -21,9 +21,10 @@ that runs while nobody is there may not be able to write it at all. Two ways out
 | Key | Default | What it does |
 |---|---|---|
 | `language` | `"auto"` | Language of reports and menus. `auto` = the language you write in. Instructions and identifiers stay English |
-| `maintained.auto_discover` | `true` | Maintain `~/.claude/skills/*`, `~/.claude/agents/*` and plugins that live in `~/.claude/skills/<name>/.claude-plugin/` |
+| `maintained.auto_discover` | `true` | Maintain `~/.claude/skills/*`, `~/.claude/agents/` with its subfolders and plugins that live in `~/.claude/skills/<name>/.claude-plugin/` |
 | `maintained.plugin_dirs` | `[]` | More plugin folders you develop yourself (their skills become `<plugin>:<skill>`) |
 | `maintained.extra_skill_dirs` | `[]` | Folders that hold `<skill>/SKILL.md` outside the above |
+| `maintained.extra_agent_dirs` | `[]` | Folders that hold agent files outside the above, such as `~/code/my-app/.claude/agents`. Skills and agents in project folders are not maintained unless you add them here, because they may belong to a team |
 | `maintained.exclude` | `[]` | Skill or agent names to leave alone (as invoked, e.g. `my-plugin:draft`) |
 | `team_repos` | `[]` | Team repositories to **read only**: their `.claude/` assets are inventoried and findings stay in the report |
 | `process_paths` | `[]` | Paths ignored when judging "fixed after merge" (process or decision records that change on every merge) |
@@ -34,7 +35,7 @@ that runs while nobody is there may not be able to write it at all. Two ways out
 | `prod_guard_words` | `["kubectl", "prod"]` | Words that identify a guard (hook command or deny rule) for those commands |
 | `watchers` | `[]` | Long-running helpers to health-check: `{name, status_file, error_file, max_age_minutes}` |
 | `evidence_folders` | `[]` | Folders of raw evidence (incident logs, exports) whose subfolders should not outlive their use: `{path, max_age_days}` (default 14); older subfolders are flagged for deletion |
-| `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round |
+| `mastery.max_per_round` | 2 | Components looked up per mastery run or monthly round. You can choose more: the rest wait their turn |
 | `mastery.cadence_days` | 90 | How often a profile is looked up again when it does not say |
 | `mastery.stop_after` | 2 | Rounds in a row without a gain before a component goes into upkeep |
 | `mastery.upkeep_factor` | 2 | In upkeep, look-ups are this many times rarer (at most once a year) |
@@ -103,6 +104,7 @@ never edits it.
   exams.json             replayable cases that guard skill changes
   state.json             what period was last reviewed
   mastery/<component>.json   the profiles you confirmed: job, what good looks like, search terms, knowledge, past rounds
+  mastery-picks.json     components you chose for mastery that no round has finished yet
   knowledge/<topic>.md   shared knowledge packs; knowledge/previous/ keeps the editions they replaced
   runs/<yyyymmdd-hhmmss>/
     summary.json  inventory.json  health.json  security.json  knowledge.json  git.json  forge.json  scorecard.json

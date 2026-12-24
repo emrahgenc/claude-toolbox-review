@@ -4,7 +4,7 @@ deferred tool list).
 
 Lists every component the review maintains and the static facts it needs:
   skills (your own skills and personal plugins, other skill folders, enabled marketplace and organisation plugins),
-  agents (user, personal plugins),
+  agents (user, personal plugins), skills and agents in the project folders Claude Code knows (counted, not maintained),
   hooks (settings + plugins), global CLAUDE.md, memory folders, MCP servers, settings, output styles,
   status line, and the git state of the folders that hold personal components.
 
@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import textwrap
 import time
 
 import importlib.util as _ilu
@@ -79,6 +80,11 @@ def days_ago(path):
         return None
 
 
+def about(fm):
+    """The start of the description on one line: enough to recognise a component in a list."""
+    return textwrap.shorten(fm.get("description", ""), 160, placeholder=" …", break_on_hyphens=False)
+
+
 def skill_entry(path, namespace=""):
     text = read(path)
     fm = frontmatter(text)
@@ -87,7 +93,7 @@ def skill_entry(path, namespace=""):
                if os.path.isfile(p) and p != path and "__pycache__" not in p]
     name = fm.get("name") or os.path.basename(folder)
     return {
-        "name": namespace + name, "path": path, "chars": len(text), "lines": text.count("\n") + 1,
+        "name": namespace + name, "path": path, "about": about(fm), "chars": len(text), "lines": text.count("\n") + 1,
         "description_chars": len(fm.get("description", "")),
         "model_invocable": fm.get("disable-model-invocation", "").lower() != "true",
         "allowed_tools": bool(fm.get("allowed-tools")), "disallowed_tools": bool(fm.get("disallowed-tools")),
@@ -105,7 +111,7 @@ def agent_entry(path, namespace=""):
     text = read(path)
     fm = frontmatter(text)
     return {
-        "name": namespace + (fm.get("name") or os.path.basename(path)[:-3]), "path": path,
+        "name": namespace + (fm.get("name") or os.path.basename(path)[:-3]), "path": path, "about": about(fm),
         "chars": len(text), "description_chars": len(fm.get("description", "")),
         "model": fm.get("model", "inherit"), "tools": fm.get("tools", "(all)"),
         "skills": fm.get("skills", ""), "modified_days_ago": days_ago(path),
@@ -158,7 +164,7 @@ def plugin_entries(settings):
         path = installs[0].get("installPath", "")
         name = key.split("@")[0]
         skills = [skill_entry(p, name + ":") for p in glob.glob(os.path.join(path, "skills", "*", "SKILL.md"))]
-        agents = [agent_entry(p, name + ":") for p in glob.glob(os.path.join(path, "agents", "*.md"))]
+        agents = [agent_entry(p, name + ":") for p in CFG.plugin_agent_files(path).values()]
         hooks = load_json(os.path.join(path, "hooks", "hooks.json")).get("hooks", {})
         out.append({
             "plugin": key, "enabled": bool(enabled.get(key)), "version": installs[0].get("version"),
@@ -179,7 +185,7 @@ def synced_entries():
         path = os.path.dirname(os.path.dirname(pj))
         name = load_json(pj).get("name") or os.path.basename(path)
         skills = [skill_entry(p, name + ":") for p in glob.glob(os.path.join(path, "skills", "*", "SKILL.md"))]
-        agents = [agent_entry(p, name + ":") for p in glob.glob(os.path.join(path, "agents", "*.md"))]
+        agents = [agent_entry(p, name + ":") for p in CFG.plugin_agent_files(path).values()]
         hooks = load_json(os.path.join(path, "hooks", "hooks.json")).get("hooks", {})
         out.append({"plugin": name + "@synced", "enabled": True, "version": load_json(pj).get("version"),
                     "updated": "", "skills": len(skills),
@@ -238,7 +244,7 @@ def team_repo_entries():
     session opened in them. Nothing is written; findings stay in the report."""
     scope = CFG.config()
     out = []
-    for repo in scope.get("team_repos") or []:
+    for repo in map(CFG.expand, scope.get("team_repos") or []):
         if not os.path.isdir(repo):
             out.append({"repo": repo.replace(HOME, "~"), "missing": True})
             continue
@@ -246,7 +252,7 @@ def team_repo_entries():
         skills = [skill_entry(p) for p in sorted(glob.glob(os.path.join(c, "skills", "*", "SKILL.md")))]
         for s in skills:
             s.pop("support_paths", None)
-        agents = [agent_entry(p) for p in sorted(glob.glob(os.path.join(c, "agents", "*.md")))]
+        agents = [agent_entry(p) for p in CFG.agent_files(os.path.join(c, "agents")).values()]
         rules = []
         for p in sorted(glob.glob(os.path.join(c, "rules", "**", "*.md"), recursive=True)):
             t = read(p)
@@ -268,6 +274,22 @@ def team_repo_entries():
             "process_files": process, "always_loaded_chars": always, "always_loaded_tokens": always // 4,
         })
     return out
+
+
+def project_entries(maintained):
+    """Skills and agents in the .claude folders of the projects Claude Code knows, without those already maintained.
+    Whether they belong to the user or to a team is not visible here, so they are only counted and named to the user.
+    Worktrees repeat their repository and are left out."""
+    known, out = {os.path.realpath(p) for p in maintained}, []
+    for d in sorted(load_json(os.path.join(HOME, ".claude.json")).get("projects") or {}):
+        if os.path.realpath(d) == os.path.realpath(HOME) or os.path.isfile(os.path.join(d, ".git")):
+            continue
+        c = os.path.join(d, ".claude")
+        skills = [p for p in glob.glob(os.path.join(c, "skills", "*", "SKILL.md")) if os.path.realpath(p) not in known]
+        agents = [p for p in CFG.agent_files(os.path.join(c, "agents")).values() if os.path.realpath(p) not in known]
+        if skills or agents:
+            out.append({"project": d.replace(HOME, "~", 1), "skills": len(skills), "agents": len(agents)})
+    return sorted(out, key=lambda e: -(e["skills"] + e["agents"]))
 
 
 def deferred_tool_names():
@@ -361,12 +383,8 @@ def main():
     for name, p in sorted(CFG.personal_agents(cfg).items()):
         e = agent_entry(p)
         e["name"] = name
-        if p.startswith(os.path.join(CLAUDE, "agents")):
-            e["git_tracked"] = tracked(os.path.dirname(p), p)
-            user_agents.append(e)
-        else:
-            e["git_tracked"] = tracked(owner(p), p)
-            plugin_agents.append(e)
+        e["git_tracked"] = tracked(owner(p), p)
+        (plugin_agents if owner(p) in plugin_dirs else user_agents).append(e)
     plugins = plugin_entries(settings) + synced_entries()
     hooks = hook_entries(settings.get("hooks"), "settings.json") + hook_entries(local.get("hooks"),
                                                                                 "settings.local.json")
@@ -403,6 +421,7 @@ def main():
         "always_loaded": always,
         "deferred_tools": deferred,
         "team_repos": team_repo_entries(),
+        "projects": project_entries(list(CFG.personal_skills(cfg).values()) + list(CFG.personal_agents(cfg).values())),
     }
 
     for pp in inv["personal_plugins"]:
@@ -411,9 +430,15 @@ def main():
     print("maintained: skills %d (not in git %d) | plugin agents %d | user agents %d" % (
         len(personal_skills), len([s for s in personal_skills if not s["git_tracked"]]), len(plugin_agents),
         len(user_agents)))
+    for kind, found in (("skills", personal_skills), ("agents", user_agents + plugin_agents)):
+        if found:
+            print("maintained %s: %s" % (kind, ", ".join(e["name"] for e in found)))
     print("plugins: %d installed, %d enabled: %s" % (len(plugins), len([p for p in plugins if p["enabled"]]),
           ", ".join("%s(%ds/%da/%dh)" % (p["plugin"].split("@")[0], p["skills"], p["agents"], p["hooks"])
                     for p in plugins if p["enabled"])))
+    if inv["projects"]:
+        print("not maintained, in project folders (they may belong to a team): " + ", ".join(
+            "%s(%ds/%da)" % (p["project"], p["skills"], p["agents"]) for p in inv["projects"]))
     print("hooks: " + ", ".join("%s[%s] %s%s" % (h["event"], h["matcher"], os.path.basename(h["script"]),
                                                  "" if h["script_exists"] or not h["script"] else " MISSING")
                                 for h in hooks))

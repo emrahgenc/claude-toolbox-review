@@ -90,8 +90,23 @@ class ConfigTest(unittest.TestCase):
 
     def test_exclude(self):
         fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps(
-            {"maintained": {"exclude": ["kit:helper"]}}))
+            {"maintained": {"exclude": ["kit:helper", "solo"]}}))
         self.assertNotIn("kit:helper", load_config_module().personal_skills())
+        self.assertNotIn("solo", load_config_module().personal_agents())
+
+    def test_agents_are_found_where_claude_code_finds_them(self):
+        agent = "---\nname: %s\ndescription: An agent.\n---\n\nWork.\n"
+        own, kit = os.path.join(self.paths["claude"], "agents"), os.path.join(self.paths["claude"], "skills", "kit", "agents")
+        fakehome.write(os.path.join(own, "review", "file-name.md"), agent % "deep-one")
+        fakehome.write(os.path.join(own, "review", "notes.md"), "# Notes\n\nname: not-an-agent\n")
+        fakehome.write(os.path.join(kit, "review", "strict.md"), agent % "'judge'")
+        fakehome.write(os.path.join(self.tmp, "more", "extra.md"), agent % "extra")
+        fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps(
+            {"maintained": {"extra_agent_dirs": [os.path.join(self.tmp, "more")]}}))
+        self.assertEqual(sorted(load_config_module().personal_agents()),
+                         ["deep-one", "extra", "kit:checker", "kit:review:judge", "solo"])
+        fakehome.write(os.path.join(self.paths["data"], "config.json"), json.dumps({"maintained": {"auto_discover": False}}))
+        self.assertEqual(load_config_module().personal_agents(), {})
 
     def test_safe_name(self):
         self.assertEqual(load_config_module().safe_name("kit:helper"), "kit__helper")
@@ -209,6 +224,36 @@ class SensorsTest(Base):
         names = {s["name"] for s in inv["personal_skills"]}
         self.assertTrue({"demo-skill", "kit:helper"} <= names, names)
         self.assertIn("approx_tokens", inv["always_loaded"])
+
+    def test_inventory_names_what_it_maintains_and_what_it_leaves(self):
+        project = os.path.join(self.tmp, "shop")
+        agent = "---\nname: %s\ndescription: An agent.\n---\n"
+        fakehome.write(os.path.join(project, ".claude", "skills", "ship", "SKILL.md"), fakehome.skill_md("ship", "Ships."))
+        fakehome.write(os.path.join(project, ".claude", "agents", "deep", "tester.md"), agent % "tester")
+        tree = os.path.join(self.tmp, "shop-tree")   # a worktree repeats its repository
+        fakehome.write(os.path.join(tree, ".git"), "gitdir: elsewhere\n")
+        fakehome.write(os.path.join(tree, ".claude", "agents", "tester.md"), agent % "tester")
+        home = os.path.join(self.tmp, "home-inventory")
+        shutil.copytree(self.paths["home"], home)
+        fakehome.write(os.path.join(home, ".claude.json"), json.dumps({"projects": {project: {}, tree: {}, home: {}}}))
+        fakehome.write(os.path.join(home, "team", ".claude", "agents", "guard.md"), agent % "guard")
+        data = os.path.join(self.tmp, "data-inventory")
+        env = dict(self.env, HOME=home, TOOLBOX_REVIEW_DATA=data)
+
+        def inventory(**maintained):
+            fakehome.write(os.path.join(data, "config.json"), json.dumps({"team_repos": ["~/team"], "maintained": maintained}))
+            out = run("inventory.py", ["--run-dir", data], env).stdout
+            with open(os.path.join(data, "inventory.json"), encoding="utf-8") as fh:
+                return out, json.load(fh)
+
+        out, inv = inventory()
+        self.assertIn("maintained skills: demo-skill, kit:helper\n", out)
+        self.assertIn("maintained agents: solo, kit:checker\n", out)
+        self.assertEqual(inv["projects"], [{"project": project, "skills": 1, "agents": 1}])
+        self.assertEqual([a["name"] for a in inv["team_repos"][0]["agents"]], ["guard"])   # "~" is the home folder
+        out, inv = inventory(extra_skill_dirs=[project + "/.claude/skills"], extra_agent_dirs=[project + "/.claude/agents"])
+        self.assertEqual(inv["projects"], [])
+        self.assertIn("tester", [a["name"] for a in inv["user_agents"]])
 
     def test_health_writes_counts(self):
         self.assertIn("counts", self.json("health.json"))
@@ -374,8 +419,55 @@ class MasteryTest(Base):
         out = self.mastery("candidates", "--run-dir", self.run_dir).stdout
         for name in ("demo-skill", "kit:helper", "kit:checker", "solo"):
             self.assertIn(name, out)
-        self.assertEqual(out.split()[0], "demo-skill")   # the one that ran comes first
+        self.assertRegex(out, r"(?m)^  1  demo-skill ")   # the one that ran comes first
         self.assertIn("(none)", self.mastery("list").stdout)   # nothing is preselected
+
+    def test_a_large_toolbox_is_listed_whole_with_what_is_left_out(self):
+        home, data = os.path.join(self.tmp, "home-large"), os.path.join(self.tmp, "data-large")
+        shutil.copytree(self.paths["home"], home)
+        names = ["tool-%02d" % i for i in range(40)]
+        for n in names:
+            fakehome.write(os.path.join(home, ".claude", "skills", n, "SKILL.md"), fakehome.skill_md(n, "Purpose of %s." % n))
+        fakehome.write(os.path.join(home, ".claude", "agents", "tool-00.md"), "---\nname: tool-00\ndescription: Twin.\n---\n")
+        plugin = os.path.join(self.tmp, "market")
+        fakehome.write(os.path.join(plugin, "skills", "theirs", "SKILL.md"), fakehome.skill_md("theirs", "Not yours."))
+        fakehome.write(os.path.join(home, ".claude", "plugins", "installed_plugins.json"), json.dumps(
+            {"plugins": {"market@shop": [{"installPath": plugin, "version": "1"}]}}))
+        fakehome.write(os.path.join(home, ".claude", "settings.json"), json.dumps({"enabledPlugins": {"market@shop": True}}))
+        project = os.path.join(self.tmp, "shop-large")
+        fakehome.write(os.path.join(project, ".claude", "skills", "ship", "SKILL.md"), fakehome.skill_md("ship", "Ships."))
+        fakehome.write(os.path.join(home, ".claude.json"), json.dumps({"projects": {project: {}}}))
+        env, folder = dict(self.env, HOME=home, TOOLBOX_REVIEW_DATA=data), os.path.join(data, "runs", "r1")
+        run("inventory.py", ["--run-dir", folder], env)
+        out = run("mastery.py", ["candidates"], env).stdout
+        listed, left = out.split("not in the list", 1)
+        self.assertIn("44 maintained skills and agents", listed)
+        self.assertIn("no row of their own: tool-00\n", listed)
+        self.assertEqual([n for n in names if "Purpose of %s." % n not in listed], [])
+        self.assertRegex(listed, r"(?m)^ 44  ")
+        self.assertIn("market: 1 skill\n", left)
+        self.assertIn("%s: 1 skill\n" % project, left)
+        self.assertNotIn("theirs", out)
+
+    def test_choices_beyond_one_run_wait_their_turn(self):
+        self.addCleanup(lambda: os.path.exists(picks) and os.remove(picks))
+        picks = os.path.join(self.paths["data"], "mastery-picks.json")
+        out = self.mastery("pick", "solo", "kit:checker", "demo-skill").stdout
+        self.assertIn("this run: solo, kit:checker\n", out)
+        self.assertIn("waiting for the next: demo-skill\n", out)
+        self.assertIn("this run: kit:helper, solo\n", self.mastery("pick", "kit:helper").stdout)   # the newest choice first
+        self.assertIn("nobody", self.mastery("pick", "nobody", check=False).stderr)
+        self.assertIn("waiting for the next: demo-skill\n", self.mastery("pick", "--drop", "kit:checker").stdout)
+        for command in ("candidates", "level"):
+            self.assertIn("kit:helper, solo, demo-skill", self.mastery(command).stdout)
+        self.save()
+        self.mastery("confirm", "kit:helper")
+        folder = os.path.join(self.paths["data"], "runs", "picked")
+        fakehome.write(os.path.join(folder, "findings", "kit__helper.json"), json.dumps({"findings": []}))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.mastery("round", "kit:helper", "--run-dir", folder)   # closing its round takes it off the list
+        with open(picks, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), ["solo", "demo-skill"])
 
     def test_terms_that_would_leak_are_refused(self):
         for term in ("acme billing review", "ACME-Corp code style", "review for dev@example.com", "see ~/notes/review",

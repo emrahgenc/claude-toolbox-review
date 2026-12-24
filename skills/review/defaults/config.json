@@ -5,6 +5,7 @@
     "auto_discover": true,
     "plugin_dirs": [],
     "extra_skill_dirs": [],
+    "extra_agent_dirs": [],
     "exclude": []
   },
   "team_repos": [],

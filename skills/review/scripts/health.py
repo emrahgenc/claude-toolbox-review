@@ -79,7 +79,7 @@ def git_copies(results):
             check(results, "copies", name, "WARN", "%d uncommitted file(s)" % dirty)
         else:
             check(results, "copies", name, "OK", "remote set, clean")
-    outside = glob.glob(os.path.join(CLAUDE, "agents", "*.md")) + glob.glob(os.path.join(CLAUDE, "hooks", "*"))
+    outside = list(CFG.agent_files(os.path.join(CLAUDE, "agents")).values()) + glob.glob(os.path.join(CLAUDE, "hooks", "*"))
     if outside:
         check(results, "copies", "~/.claude/agents + ~/.claude/hooks", "WARN",
               "%d file(s) outside any git repo: %s" % (len(outside), ", ".join(sorted(os.path.basename(p)

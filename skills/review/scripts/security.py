@@ -198,7 +198,7 @@ def secrets(out):
     targets = glob.glob(os.path.join(CLAUDE, "projects", "*", "memory", "*.md")) + [os.path.join(CLAUDE, "CLAUDE.md")]
     targets += [p for d in PLUGINS for p in glob.glob(os.path.join(d, "**", "*"), recursive=True)
                 if os.path.isfile(p) and "/.git/" not in p and not p.endswith((".pyc",))]
-    targets += glob.glob(os.path.join(CLAUDE, "agents", "*.md"))
+    targets += glob.glob(os.path.join(CLAUDE, "agents", "**", "*.md"), recursive=True)
     targets += glob.glob(os.path.join(CFG.data_dir(), "runs", "*", "episodes", "*.json"))
     targets += [p for _, p in permission_files()]
     targets += [os.path.join(HOME, n) for n in (".zsh_history", ".bash_history") if os.path.exists(os.path.join(HOME, n))]

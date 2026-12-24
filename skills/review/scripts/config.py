@@ -130,16 +130,49 @@ def personal_skills(cfg=None):
     return found
 
 
+def agent_files(folder):
+    """{agent name: path} of an agents folder with its subfolders, as Claude Code reads it: the name is the frontmatter's
+    `name`, wherever the file lies. A file without one goes by its file name; in a subfolder it is a note, not an agent."""
+    out = {}
+    for p in sorted(glob.glob(os.path.join(folder, "**", "*.md"), recursive=True)):
+        name = _declared_name(p)
+        if name or os.path.dirname(p) == folder.rstrip("/"):
+            out.setdefault(name or os.path.basename(p)[:-3], p)
+    return out
+
+
+def plugin_agent_files(plugin_dir):
+    """The same for a plugin, where a subfolder is part of the name (agents/review/a.md -> "review:a") and a file without
+    a `name` is an agent all the same."""
+    root, out = os.path.join(plugin_dir, "agents"), {}
+    for p in sorted(glob.glob(os.path.join(root, "**", "*.md"), recursive=True)):
+        parts = os.path.relpath(p, root).split(os.sep)
+        out.setdefault(":".join(parts[:-1] + [_declared_name(p) or parts[-1][:-3]]), p)
+    return out
+
+
+def _declared_name(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            head = re.match(r"---\n(.*?)\n---", fh.read(), re.S)
+    except OSError:
+        return ""
+    name = re.search(r"^name:[ \t]*(.+?)[ \t]*$", head.group(1), re.M) if head else None
+    return name.group(1).strip("\"'") if name else ""
+
+
 def personal_agents(cfg=None):
-    """{agent type: path}: ~/.claude/agents/<name>.md -> "<name>", <personal plugin>/agents/<name>.md -> "<plugin>:<name>"."""
+    """{agent type: path}: ~/.claude/agents and maintained.extra_agent_dirs -> "<name>", <personal plugin>/agents ->
+    "<plugin>:<name>". maintained.exclude drops names."""
     cfg = cfg or config()
-    found = {}
-    for p in sorted(glob.glob(os.path.join(CLAUDE, "agents", "*.md"))):
-        found[os.path.basename(p)[:-3]] = p
+    m = cfg.get("maintained", {})
+    found = agent_files(os.path.join(CLAUDE, "agents")) if m.get("auto_discover", True) else {}
     for d in personal_plugin_dirs(cfg):
-        name = _plugin_name(d)
-        for p in sorted(glob.glob(os.path.join(d, "agents", "*.md"))):
-            found["%s:%s" % (name, os.path.basename(p)[:-3])] = p
+        found.update({"%s:%s" % (_plugin_name(d), n): p for n, p in plugin_agent_files(d).items()})
+    for d in m.get("extra_agent_dirs", []):
+        found.update(agent_files(expand(d)))
+    for x in m.get("exclude", []):
+        found.pop(x, None)
     return found
 
 
@@ -163,7 +196,7 @@ def missing_folders(cfg):
     """Folders the user named that are not there; the sensors skip them, so somebody has to say it."""
     m = cfg.get("maintained", {})
     named = [("maintained.plugin_dirs", m.get("plugin_dirs")), ("maintained.extra_skill_dirs", m.get("extra_skill_dirs")),
-             ("team_repos", cfg.get("team_repos"))]
+             ("maintained.extra_agent_dirs", m.get("extra_agent_dirs")), ("team_repos", cfg.get("team_repos"))]
     return [(key, p) for key, paths in named for p in paths or [] if not os.path.isdir(expand(p))]
 
 
